@@ -1,0 +1,173 @@
+/* VINIX light theme: loaded after each page's own styles, so it only has to override colours and a few layouts. */
+:root{color-scheme:light;--ink:#f2f5fa;--deck:#ffffff;--raised:#f6f8fc;--rule:#e2e8f1;--rule-strong:#ccd5e2;--text:#0e1a2c;--dim:#5a6a80;
+--buy:#0a8a5f;--stop:#cf2c46;--caution:#a86300;--info:#2354d9;--focus:#2354d9;--ai:#6b4fe0;--navy:#0d2145;--navy2:#16315f;--shadow:0 1px 2px rgba(15,30,60,.06),0 6px 18px rgba(15,30,60,.06)}
+body{background:var(--ink);color:var(--text)}
+a{color:var(--info)}
+h3{color:var(--dim)}
+.green{color:var(--buy)}.red{color:var(--stop)}.amber{color:var(--caution)}.blue{color:var(--info)}
+
+/* buttons */
+button,select,input{background:#fff;border:1px solid var(--rule-strong);color:var(--text);border-radius:9px}
+button:hover:not(:disabled){background:#eef3fc;border-color:#9db3dd}
+.primary,.linkbtn{background:var(--info);border-color:var(--info);color:#fff}
+.primary:hover:not(:disabled){background:#1a45b8;border-color:#1a45b8}
+.linkbtn:hover{background:#1a45b8}
+.approve{background:var(--buy);border-color:var(--buy);color:#fff;font-weight:600}
+.approve:hover:not(:disabled){background:#07714e;border-color:#07714e}
+.reject,.danger{background:#fff;color:var(--stop);border-color:#efb9c2}
+.reject:hover:not(:disabled),.danger:hover:not(:disabled){background:#fdecef;border-color:var(--stop)}
+:is(button,select,input,a,summary,[tabindex]):focus-visible{outline:3px solid rgba(35,84,217,.35);outline-offset:1px}
+
+/* top bar: navy band with the brand, status chips and the few buttons used every day */
+.topbar{background:var(--navy);border-bottom:0;box-shadow:0 2px 10px rgba(13,33,69,.25)}
+.topbar .wrap{min-height:60px;gap:14px}
+.brand strong{color:#fff;font-size:20px;letter-spacing:.06em}
+.brand span{color:#9fb3d6}
+.chip{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#c9d6ee}
+.chip::before{background:#6d83aa}
+.chip.ok,.chip.wait{color:#fff}.chip.ok::before{background:#35d49a}.chip.wait::before{background:#ffc247}
+.chip.bad{color:#ffd9de;border-color:#b74a5c;background:rgba(207,44,70,.22)}.chip.bad::before{background:#ff6b82}
+button.chip:hover:not(:disabled){background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.4)}
+.topbar .primary{background:#3d73ff;border-color:#3d73ff}
+.topbar .primary:hover:not(:disabled){background:#5b88ff;border-color:#5b88ff}
+.topbar button:not(.primary):not(.danger):not(.chip),.topbar .linkbtn{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.25);color:#fff}
+.topbar button:not(.primary):not(.danger):not(.chip):hover:not(:disabled),.topbar .linkbtn:hover{background:rgba(255,255,255,.2)}
+.topbar .danger{background:#cf2c46;border-color:#cf2c46;color:#fff}
+.topbar .danger:hover:not(:disabled){background:#e0344f;border-color:#e0344f}
+.topbar a{color:#cfe0ff}
+.autostart{color:var(--dim)}
+#emergencyResult{color:#ffd58a}
+details.more{position:relative}
+details.more>summary{list-style:none;cursor:pointer;color:#fff;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);border-radius:9px;padding:8px 14px;min-height:38px;display:inline-flex;align-items:center;font-weight:500}
+details.more>summary::-webkit-details-marker{display:none}
+details.more[open]>summary{background:rgba(255,255,255,.22)}
+details.more .menu{position:absolute;right:0;top:46px;z-index:40;background:#fff;color:var(--text);border:1px solid var(--rule);border-radius:12px;padding:14px 16px;box-shadow:0 12px 32px rgba(15,30,60,.22);display:grid;gap:12px;min-width:270px}
+details.more .menu .autostart{margin:0;color:var(--text);font-size:14px}
+details.more .menu button{color:var(--text);background:#fff;border-color:var(--rule-strong)}
+
+/* cards */
+.panel,.figure,#metrics .panel,.setup,.agent,.report,.ticket{box-shadow:var(--shadow)}
+.panel,.figure,#metrics .panel,.agent,.setup{background:#fff;border-color:var(--rule);border-radius:14px}
+.grid .panel{background:var(--raised);box-shadow:none;border-radius:11px}
+.setup{border-radius:14px}
+.step .num{border-color:var(--rule-strong);color:var(--dim)}
+.step.done .num{background:var(--buy);border-color:var(--buy);color:#fff}
+.step.current .num{border-color:var(--info);color:var(--info)}
+.alert{background:#fdecef;border-color:#efb9c2;color:#8f1f33}
+h2{font-size:18px;letter-spacing:-.015em}
+
+/* the ticket: the one bold element on the page */
+.ticket{background:#fff;border-color:var(--rule);border-left-width:8px;border-radius:16px}
+.ticket[data-verdict=PASS]{border-left-color:var(--buy)}.ticket[data-verdict=WARN]{border-left-color:#e29a1c}.ticket[data-verdict=BLOCK]{border-left-color:var(--stop)}
+.ticket[data-state=open]{border-left-color:var(--info)}.ticket[data-state=advice]{border-left-color:var(--ai)}
+.ticket-title{font-size:28px}
+.levels{border-color:var(--rule);background:var(--raised);border-radius:12px}
+.level{border-right-color:var(--rule)}
+.level b{font-size:26px}
+.level.stop b{color:var(--stop)}.level.target b{color:var(--buy)}
+.ticket-actions{gap:12px;margin-top:22px}
+.ticket-actions button{min-height:52px;padding:12px 28px;font-size:16px;border-radius:11px}
+.ticket-actions .approve{flex:1 1 220px;max-width:340px;box-shadow:0 4px 12px rgba(10,138,95,.3)}
+.ticket-actions .reject{flex:0 0 auto}
+.ring .track{stroke:var(--rule)}.ring .arc{stroke:#e29a1c}.ring.low .arc{stroke:var(--stop)}
+.countdown{color:var(--caution);font-weight:600}
+.verdict.PASS,.st.PASS,.legs .BUY{background:#dcf5ea;color:#06603f}
+.verdict.WARN,.st.WARN{background:#fdf0cf;color:#7a4a00}
+.verdict.BLOCK,.st.BLOCK,.legs .SELL{background:#fde0e5;color:#982036}
+.check{border-bottom-color:var(--rule)}
+.checks{border-top-color:var(--rule)}
+.reasons span{background:var(--raised);border-color:var(--rule)}
+.plan-lines li span:first-child{color:var(--dim)}
+.legs li{background:var(--raised);border-color:var(--rule)}
+
+/* tabs */
+.tabs{border-bottom-color:var(--rule-strong)}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;color:var(--dim);font-weight:500;border-radius:0}
+.tabs button:hover:not(:disabled){background:none;color:var(--text)}
+.tabs button[aria-selected=true]{color:var(--info);border-bottom-color:var(--info);font-weight:600}
+.tabs .count{color:var(--stop);font-weight:600}
+
+/* tables */
+th{background:var(--raised);color:var(--dim)}
+td,th{border-bottom-color:var(--rule)}
+tbody tr:hover td{background:#f3f7ff}
+.pill{background:var(--raised);border-color:var(--rule-strong)}
+.meter,.progress,.diag-progress{background:#e4eaf4}
+.meter>span,.progress span,.diag-progress span{background:var(--info)}
+.meter>span{background:var(--buy)}.meter.warn>span{background:#e29a1c}.meter.bad>span{background:var(--stop)}
+.mode{background:#fff;border-color:var(--rule-strong)}
+.mode:has(input:checked){background:#eaf0ff;border-color:var(--info);box-shadow:inset 0 0 0 1px var(--info)}
+.mode .tag,.mode em{color:var(--caution)}
+.analysis{color:#26364d}
+.report{background:#fff;border-color:var(--rule)}
+.report .plan{background:var(--raised);border-color:var(--rule)}
+.diag-scroll{border-color:var(--rule)}
+footer{border-top-color:var(--rule)}
+.error{color:var(--stop)}
+.src-ok{color:var(--buy)}.src-bad{color:var(--stop)}.src-warn{color:var(--caution)}
+.status-PENDING{color:var(--caution)}.status-OPEN{color:var(--buy)}.status-CLOSED{color:var(--info)}.status-REJECTED{color:var(--stop)}.status-EXPIRED{color:var(--dim)}
+
+/* crew page */
+.agent{border-top-width:4px}
+.agent.find{border-top-color:var(--info)}.agent.ai{border-top-color:var(--ai)}.agent.rules{border-top-color:var(--stop)}.agent.learn{border-top-color:#e29a1c}
+.agent .fact{border-left-color:var(--rule-strong)}
+.trace{background:var(--raised);border-color:var(--rule)}
+.trace:hover{border-color:#9db3dd;background:#f0f5ff}
+.trace[aria-pressed=true]{border-color:var(--info);background:#eaf0ff}
+.badge{border-color:var(--rule-strong);color:var(--dim);background:#fff}
+.badge.good{color:#06603f;border-color:#8fd8b9;background:#dcf5ea}
+.badge.bad{color:#982036;border-color:#f0b4be;background:#fde0e5}
+.badge.mid{color:#7a4a00;border-color:#efcf8c;background:#fdf0cf}
+.crew .agent{min-height:170px}
+
+/* PIN page */
+main{box-shadow:var(--shadow)}
+button.go,#go{background:var(--info);border-color:var(--info)}
+
+/* phones: bottom tab bar, full-width approve, nothing hides behind the bar */
+@media(max-width:760px){
+ body{padding-bottom:74px}
+ .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;background:#fff;border-top:1px solid var(--rule-strong);border-bottom:0;box-shadow:0 -4px 16px rgba(15,30,60,.12);justify-content:flex-start;padding:0 6px}
+ .tabs button{flex:0 0 auto;padding:10px 12px;min-height:56px;font-size:14px;border-bottom:0;border-top:3px solid transparent}
+ .tabs button[aria-selected=true]{border-top-color:var(--info);border-bottom-color:transparent}
+ .topbar{position:static}
+ .topbar .wrap{gap:10px}
+ .ticket-actions .approve{flex:1 1 100%;max-width:none}
+ .ticket-actions .reject{flex:1 1 100%}
+ .ticket-title{font-size:23px}
+ details.more .menu{right:auto;left:0}
+ .funds,#metrics{grid-template-columns:1fr 1fr}
+ .scroll,.diag-scroll{-webkit-overflow-scrolling:touch}
+}
+
+/* layout polish: brand and daily buttons on the first row, status chips on the second */
+.topbar .wrap{row-gap:8px}
+.topbar .wrap:has(.topbar-actions) .brand{order:1;margin-right:0}
+.topbar-actions{order:2;margin-left:auto;flex-wrap:wrap}
+.chips{order:3;flex-basis:100%}
+.linkbtn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border-radius:9px;text-decoration:none;font-weight:500;font-size:14px}
+.topbar .grow+.linkbtn{margin-left:0}
+.hero{align-items:stretch}
+.ticket{min-height:200px}
+
+.agent.desk{border-top-color:#0e8fa8}
+
+/* trading mode switch (v54) */
+.modecard{background:var(--deck);border:1px solid var(--rule);border-radius:14px;box-shadow:var(--shadow);padding:14px 16px;margin:0 0 14px}
+.modehead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;margin-bottom:10px}
+.modecard .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--raised);border:1px solid var(--rule);border-radius:12px;padding:5px}
+.modecard .seg button{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px;border:0;background:transparent;border-radius:9px;font-weight:700;color:var(--dim);cursor:pointer}
+.modecard .seg button small{font-weight:500;font-size:12px}
+.modecard .seg button.on{background:var(--navy);color:#fff;box-shadow:0 1px 3px rgba(13,33,69,.35)}
+.modecard .seg button[data-m="FULL"].on{background:var(--stop)}
+.modecard .seg button[data-m="PAPER"].on{background:var(--buy)}
+.modetext{margin:10px 2px 0;color:var(--text);max-width:75ch;line-height:1.45}
+.modeconfirm{margin-top:10px;padding:12px;border:1px solid var(--rule-strong);border-radius:10px;background:var(--raised);display:grid;gap:8px}
+.modeconfirm[hidden]{display:none}.modeconfirm p{margin:0;line-height:1.45}
+.modechk{display:flex;gap:8px;align-items:flex-start}
+.modeactions{display:flex;gap:8px;flex-wrap:wrap}.modeactions input{flex:1;min-width:120px;padding:9px 10px}
+.modeitems{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:5px;font-size:14px}
+.modeitems .pill{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--raised);border:1px solid var(--rule-strong);font-weight:600}
+.modeitems .pill.on{background:#e3f6ee;border-color:#9ad8bd;color:var(--buy)}
+.modenote{color:var(--dim)}
+@media(max-width:560px){.modecard .seg button{font-size:13px;min-height:58px}}

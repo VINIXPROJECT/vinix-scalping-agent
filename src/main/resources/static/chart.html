@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VINIX live chart</title>
+<link rel="stylesheet" href="/vinix.css"><link rel="stylesheet" href="/depth.css"><meta name="theme-color" content="#0d2145">
+<style>
+:root{color-scheme:light}
+body{margin:0;background:var(--ink);color:var(--text);font:15px/1.5 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.wrap{max-width:1440px;margin:0 auto;padding:0 28px}.grow{flex:1}.muted{color:var(--dim)}
+.topbar .wrap{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.brand strong{color:#fff;font-size:20px}.brand span{display:block;font-size:12px;color:#c9d6ee}
+main.wrap{padding-block:20px 60px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+@media(max-width:980px){main.wrap{grid-template-columns:1fr}}
+.panel{background:#fff;border:1px solid var(--rule);border-radius:14px;box-shadow:var(--shadow);padding:14px 16px}
+.panel h3{margin:0 0 8px;font-size:14px;color:var(--dim);font-weight:500}
+#cwrap{position:relative}canvas{width:100%;height:480px;display:block}
+#tip{position:absolute;pointer-events:none;background:#0d2145;color:#fff;border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.45;display:none;white-space:nowrap;z-index:5}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--dim);margin-top:8px}.legend i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:14px}.kv b{font-weight:600}.kv span.sub{grid-column:1/-1;font-size:12px;color:var(--dim);margin:-2px 0 4px}
+.dec{border-top:1px solid var(--rule);padding:7px 0;font-size:13px}.dec:first-child{border-top:0}.dec .k{font-weight:600}
+select{min-height:38px;padding:0 10px;font:inherit}
+#msg{padding:30px 10px;text-align:center;color:var(--dim)}
+</style>
+<script>if(/[?&]embed=1/.test(location.search))document.write('<style>.topbar{position:static;background:none;box-shadow:none}.topbar .wrap,main.wrap{padding-inline:0}.topbar .wrap{min-height:0;padding-block:0 12px}.topbar .brand,.topbar .grow,.topbar .linkbtn{display:none!important}.topbar label{color:#111f36!important;font-weight:600}main.wrap{padding-top:0;box-shadow:none}body{background:transparent}</style>')</script></head><body>
+<header class="topbar"><div class="wrap">
+ <div class="brand"><strong>VINIX live chart</strong><span>The same completed 5-minute candles, VWAP and EMAs the AI agents are shown</span></div>
+ <div class="grow"></div>
+ <label style="color:#c9d6ee">Underlying <select id="sym"></select></label>
+ <a class="linkbtn" href="/crew.html">Crew</a><a class="linkbtn" href="/index.html">Dashboard</a>
+</div></header>
+<main class="wrap">
+ <section class="panel"><div id="cwrap"><canvas id="cv"></canvas><div id="tip"></div></div>
+  <div class="legend"><span><i style="background:#2354d9"></i>VWAP (indices: average price, no volume)</span><span><i style="background:#e0861a"></i>EMA 9</span><span><i style="background:#6b4fe0"></i>EMA 20</span><span><i style="background:#8a97ab"></i>previous day high and low</span><span><i style="background:#0d2145"></i>live price</span><span><i style="background:#6b4fe0"></i>paper trade entry (triangle), stop and target while open; green or red line to the exit when closed</span></div>
+  <div class="muted" id="status" style="margin-top:6px;font-size:13px"></div><div id="msg" hidden></div></section>
+ <aside style="display:grid;gap:14px">
+  <section class="panel"><h3>What the AI is told right now</h3><div class="kv" id="aiview"></div></section>
+  <section class="panel"><h3>Paper trades today on this underlying</h3><div id="trs" class="muted">None yet.</div></section>
+  <section class="panel"><h3>Latest AI decisions on this underlying</h3><div id="decs" class="muted">None yet.</div></section>
+ </aside>
+</main>
+<script src="/chart.js"></script>
+</body></html>

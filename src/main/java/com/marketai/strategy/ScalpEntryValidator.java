@@ -1,0 +1,51 @@
+package com.marketai.strategy;
+
+import com.marketai.ai.ScalpAi;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The fixed checks a scalp must pass after the AI has said "buy". The AI is told the same things, but being told is not a guarantee, so the
+ * code checks the plain contradictions itself. It can only refuse a trade, never create or change one. Pure.
+ */
+public final class ScalpEntryValidator {
+    private ScalpEntryValidator() {}
+
+    private static double num(Map<String, Object> d, String k) { return d.get(k) instanceof Number n ? n.doubleValue() : Double.NaN; }
+
+    /** @param premiumChangePct how the chosen option's price moved over about 5 minutes, or null when unknown (then the trade is refused)
+     *  @return null when the trade may go on, otherwise "CODE: reason" */
+    public static String check(ScalpAi.Decision dec, ScalpIndicators.Snap snap, Double premiumChangePct) {
+        var d = snap.data();
+        boolean put = dec.put();
+        String family = ScalpFamily.of(dec, snap);
+        boolean reversal = dec.setup() != null || ScalpFamily.RANGE.equals(family);
+        String regime = String.valueOf(d.get("regime")), trend = String.valueOf(d.get("trend5m"));
+        boolean broke = ScalpFamily.broke(snap, put);
+        if (!reversal && !broke && "SIDEWAYS".equals(regime)) return "SIDEWAYS: price is going sideways and no level has broken";
+        if (!broke && "LOW_VOLATILITY".equals(regime)) return "LOW_VOLATILITY: the market is barely moving";
+        if ("HIGH_VOLATILITY".equals(regime)) { // judged on what the market did, not on how sure the AI says it is
+            if (!reversal && !broke) return "HIGH_VOLATILITY: a wild market needs a level that has really broken";
+            if (premiumChangePct == null || premiumChangePct <= 0) return "HIGH_VOLATILITY: a wild market needs an option price that is already rising";
+            if (!reversal && !(put ? "DOWN" : "UP").equals(trend)) return "HIGH_VOLATILITY: a wild market needs the 5-minute trend on the same side";
+        }
+        if (!put && Boolean.TRUE.equals(d.get("failedBreakoutAbove"))) return "FAILED_BREAKOUT: price just failed above the 20-minute high";
+        if (put && Boolean.TRUE.equals(d.get("failedBreakdownBelow"))) return "FAILED_BREAKDOWN: price just failed below the 20-minute low";
+        double vw = num(d, "priceVsVwapInRanges"), ext = num(d, "priceVsEma21InRanges");
+        if (!reversal && (put ? "UP".equals(trend) && vw > 0 : "DOWN".equals(trend) && vw < 0)) return "AGAINST_TREND: the 5-minute trend and the average price both point the other way";
+        if (put ? ext < -3.5 : ext > 3.5) return String.format(Locale.ROOT, "EXTENDED: price is already %.1fx the normal range from its EMA21", Math.abs(ext));
+        if (premiumChangePct == null) return "PREMIUM_UNKNOWN: no option price from about 5 minutes ago to compare with";
+        double least = ScalpFamily.rules(family).minPremiumPct();
+        if (ScalpFamily.BREAKOUT.equals(family) ? premiumChangePct <= least : premiumChangePct < least)
+            return String.format(Locale.ROOT, "PREMIUM_NOT_CONFIRMING: the option moved %+.1f%% in the last 5 minutes; this kind of trade (%s) needs %s%.0f%%", premiumChangePct, ScalpFamily.rules(family).label().toLowerCase(Locale.ROOT), ScalpFamily.BREAKOUT.equals(family) ? "more than " : "at least ", least);
+        double risk = Math.abs(snap.spot() - dec.stop()), room = Double.POSITIVE_INFINITY;
+        for (String k : put ? List.of("recentLow20m", "dayLow", "prevLow", "openingRangeLow") : List.of("recentHigh20m", "dayHigh", "prevHigh", "openingRangeHigh")) {
+            double away = put ? snap.spot() - num(d, k) : num(d, k) - snap.spot();
+            if (away > 0.3 * snap.range1()) room = Math.min(room, away); // nearer than that the level is being tested right now, not in the way
+        }
+        if (risk > 0 && room < 0.7 * risk) return String.format(Locale.ROOT, "LOW_ROOM: a strong level is only %.1fx the risk away", room / risk);
+        return null;
+    }
+}

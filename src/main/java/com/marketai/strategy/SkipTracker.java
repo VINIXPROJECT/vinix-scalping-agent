@@ -1,0 +1,207 @@
+package com.marketai.strategy;
+
+import com.marketai.audit.Candles;
+import com.marketai.market.MarketTickService;
+import com.marketai.phase4.Journal;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * Records every look of the AI scalper in a fixed shape (what the AI saw, what it decided, a coded reason), and for each
+ * look measures where the index went 10 and 20 minutes later. That shows whether the skips saved money or missed moves,
+ * and which reason codes were right most often. It costs no AI calls and never decides a trade.
+ */
+@Service
+public class SkipTracker {
+    /** One look. Moves are index points after the look (null until measured). */
+    public static class Look {
+        public Instant at;
+        public String symbol, underlyingKey;
+        /** CALL, PUT, SKIP, REJECTED (the AI's answer broke a rule) or NO_ANSWER. */
+        public String decision;
+        /** Why: the AI's code for a skip, or the rejection reason; null for a taken trade. */
+        public String code;
+        public String reason, regime, trend5m;
+        public double spot, atr1, minutesLeft;
+        public Double vwapAtr;
+        public boolean failedBreakout, failedBreakdown;
+        public Double move10, move20;
+        /**
+         * The trade that was NOT taken, followed as if it had been: the option the AI could have bought in the direction the averages pointed (lean), stop 1.5 and
+         * target 2.25 normal 1-minute ranges away, out after 20 minutes. verdict: CORRECT (it lost money after charges), MISSED (it reached the target with a
+         * profit), NEUTRAL (neither, or no direction to trade), UNVERIFIED (prices were missing). It is a yardstick, not a claim about what the AI would have done.
+         */
+        public String lean, simKey, simOutcome, verdict;
+        public double simAsk, simStop, simTarget, simNetInr;
+        public int simQty;
+        public Instant simSeen;
+        /** Local scalper: the setup that was left out, with its own stop, target and time, and the facts a model would have seen. simRiskInr = what its stop would have cost. */
+        public String family, version; public Map<String, Double> facts; public int simMinutes; public double simRiskInr;
+    }
+
+    static final double SIM_STOP_ATR = 1.5, SIM_TARGET_ATR = 2.25;
+    static final int SIM_MINUTES = 20, SIM_GAP_SECONDS = 60;
+
+    /** "CE", "PE" or null: which way the averages point. Pure. */
+    public static String leanOf(boolean ema9AboveEma21, Double vwapAtr) {
+        if (vwapAtr == null || vwapAtr == 0) return null;
+        return ema9AboveEma21 && vwapAtr > 0 ? "CE" : !ema9AboveEma21 && vwapAtr < 0 ? "PE" : null;
+    }
+
+    /** Sets up the hypothetical trade for a skipped look. No option or no direction: the skip is neutral. */
+    public static void simulate(Look l, String lean, String optionKey, double ask, int lot) {
+        l.lean = lean;
+        if (lean == null || optionKey == null || !(ask > 0) || lot <= 0 || !(l.atr1 > 0)) { l.verdict = "NEUTRAL"; return; }
+        int up = "CE".equals(lean) ? 1 : -1;
+        l.simKey = optionKey; l.simAsk = ask; l.simQty = lot; l.simSeen = l.at;
+        l.simStop = l.spot - up * SIM_STOP_ATR * l.atr1; l.simTarget = l.spot + up * SIM_TARGET_ATR * l.atr1;
+    }
+
+    /** Follows a left-out setup with its own levels instead of the general yardstick. */
+    public static void simulateSetup(Look l, boolean put, String optionKey, double ask, double delta, int lot, double stop, double target, int minutes, String family, String version, Map<String, Double> facts) {
+        l.lean = put ? "PE" : "CE"; l.family = family; l.version = version; l.facts = facts;
+        if (optionKey == null || !(ask > 0) || lot <= 0 || !Double.isFinite(stop) || !Double.isFinite(target) || minutes <= 0) { l.verdict = "NEUTRAL"; return; }
+        l.simKey = optionKey; l.simAsk = ask; l.simQty = lot; l.simSeen = l.at; l.simStop = stop; l.simTarget = target; l.simMinutes = minutes;
+        l.simRiskInr = Math.min(ask, Math.abs(delta) * Math.abs(l.spot - stop) * 1.25) * lot;
+    }
+
+    /** Every left-out local setup whose result is known, for the training file. */
+    public synchronized List<Look> finishedSetups() { return items.stream().filter(l -> l.facts != null && l.simOutcome != null && !"UNVERIFIED".equals(l.verdict) && l.simRiskInr > 0).toList(); }
+
+    /** One step of the hypothetical trade; px or bid is 0 when there is no fresh price. Returns true when it is decided. Pure. */
+    static boolean step(Look l, double px, double bid, Instant now) {
+        if (l.simKey == null || l.verdict != null) return false;
+        if (px <= 0 || bid <= 0) {
+            if (l.simSeen != null && now.isAfter(l.simSeen.plusSeconds(SIM_GAP_SECONDS))) { l.simOutcome = "No prices"; l.verdict = "UNVERIFIED"; return true; }
+            return false;
+        }
+        l.simSeen = now;
+        boolean up = "CE".equals(l.lean);
+        String out = (up ? px <= l.simStop : px >= l.simStop) ? "Stop" : (up ? px >= l.simTarget : px <= l.simTarget) ? "Target"
+                : !now.isBefore(l.at.plusSeconds(60L * (l.simMinutes > 0 ? l.simMinutes : SIM_MINUTES))) ? "Time" : null;
+        if (out == null) return false;
+        l.simOutcome = out;
+        l.simNetInr = (bid - l.simAsk) * l.simQty - com.marketai.audit.CostModel.forKey(l.simKey).roundTrip(l.simAsk, bid, l.simQty);
+        l.verdict = l.simNetInr <= 0 ? "CORRECT" : "Target".equals(out) ? "MISSED" : "NEUTRAL";
+        return true;
+    }
+
+    public record Snapshot(List<Look> items) {}
+
+    /** A 20-minute move of at least this many normal 1-minute ranges counts as "the index really moved". */
+    static final double MOVE_ATR = 1.5;
+    static final String KEY = "scalp-looks-v1";
+
+    private final MarketTickService ticks;
+    private final Journal journal;
+    private final List<Look> items = new ArrayList<>();
+
+    public SkipTracker(MarketTickService ticks, Journal journal) {
+        this.ticks = ticks;
+        this.journal = journal;
+        try { journal.load(KEY, Snapshot.class).ifPresent(s -> items.addAll(s.items())); } catch (RuntimeException ignored) { }
+    }
+
+    private void save() { try { journal.save(KEY, new Snapshot(List.copyOf(items))); } catch (RuntimeException ignored) { } }
+
+    public synchronized void record(Look l) {
+        if (l == null || l.at == null) return;
+        items.add(l);
+        while (items.size() > 600) items.remove(0);
+        save();
+    }
+
+    /** Fills the 10- and 20-minute moves from the index price once the time has passed. */
+    @Scheduled(scheduler="protection",fixedDelay = 5000)
+    public synchronized void update() {
+        Instant now = Instant.now();
+        boolean changed = false;
+        for (Look l : items) {
+            if (l.underlyingKey == null || l.at.isBefore(now.minusSeconds(3600))) continue;
+            if (l.simKey != null && l.verdict == null) {
+                var u = ticks.fresh(l.underlyingKey); var o = ticks.fresh(l.simKey);
+                if (step(l, u == null ? 0 : u.ltp().doubleValue(), o == null ? 0 : o.bid().doubleValue(), now)) changed = true;
+            }
+            if (l.move20 != null) continue;
+            long mins = java.time.Duration.between(l.at, now).toMinutes();
+            if (mins < 10) continue;
+            var t = ticks.fresh(l.underlyingKey);
+            if (t == null) continue;
+            double px = t.ltp().doubleValue();
+            // measured close to the 10th and 20th minute or not at all: a late price would answer a different question
+            if (l.move10 == null && mins < 12) { l.move10 = px - l.spot; changed = true; }
+            if (mins >= 20 && mins < 23) { l.move20 = px - l.spot; changed = true; }
+        }
+        if (changed) save();
+    }
+
+    /** "UP" (a call would have had room), "DOWN" (a put would have), "FLAT", or null when not measured. Pure. */
+    public static String direction(Look l) {
+        if (l.move20 == null || !(l.atr1 > 0)) return null;
+        double thr = MOVE_ATR * l.atr1;
+        return l.move20 >= thr ? "UP" : l.move20 <= -thr ? "DOWN" : "FLAT";
+    }
+
+    public synchronized Map<String, Object> summary() {
+        var byDecision = new TreeMap<String, Integer>();
+        var byCode = new TreeMap<String, int[]>();      // total, measured, up, down, flat
+        var moveSum = new HashMap<String, Double>();
+        int skipTotal = 0, skipMeasured = 0, up = 0, down = 0, flat = 0;
+        for (Look l : items) {
+            byDecision.merge(l.decision == null ? "?" : l.decision, 1, Integer::sum);
+            if (!"SKIP".equals(l.decision)) continue;
+            skipTotal++;
+            String code = l.code == null || l.code.isBlank() ? "OTHER" : l.code;
+            var c = byCode.computeIfAbsent(code, x -> new int[5]);
+            c[0]++;
+            String dir = direction(l);
+            if (dir == null) continue;
+            skipMeasured++; c[1]++;
+            moveSum.merge(code, l.move20 / l.atr1, Double::sum);
+            switch (dir) { case "UP" -> { up++; c[2]++; } case "DOWN" -> { down++; c[3]++; } default -> { flat++; c[4]++; } }
+        }
+        var codes = new ArrayList<Map<String, Object>>();
+        for (var e : byCode.entrySet()) {
+            var c = e.getValue();
+            var m = new LinkedHashMap<String, Object>();
+            m.put("code", e.getKey()); m.put("count", c[0]); m.put("measured", c[1]);
+            m.put("indexUp", c[2]); m.put("indexDown", c[3]); m.put("flat", c[4]);
+            m.put("avgMove20InAtr", c[1] == 0 ? null : Math.round(moveSum.getOrDefault(e.getKey(), 0.0) / c[1] * 100) / 100.0);
+            codes.add(m);
+        }
+        codes.sort((a, b) -> Integer.compare((int) b.get("count"), (int) a.get("count")));
+        var out = new LinkedHashMap<String, Object>();
+        out.put("looks", items.size());
+        out.put("byDecision", byDecision);
+        out.put("skips", skipTotal);
+        out.put("skipsMeasured", skipMeasured);
+        out.put("skipsIndexUp", up); out.put("skipsIndexDown", down); out.put("skipsFlat", flat);
+        out.put("moveThresholdAtr", MOVE_ATR);
+        out.put("byCode", codes);
+        var verdicts = new TreeMap<String, Integer>(); double saved = 0, missed = 0;
+        for (Look l : items) {
+            if (l.verdict == null || !"SKIP".equals(l.decision)) continue;
+            verdicts.merge(l.verdict, 1, Integer::sum);
+            if ("CORRECT".equals(l.verdict)) saved -= l.simNetInr; else if ("MISSED".equals(l.verdict)) missed += l.simNetInr;
+        }
+        out.put("verdicts", verdicts); out.put("savedInr", saved); out.put("missedInr", missed);
+        int from = Math.max(0, items.size() - 40);
+        var recent = new ArrayList<Map<String, Object>>();
+        for (int i = items.size() - 1; i >= from; i--) {
+            var l = items.get(i);
+            var m = new LinkedHashMap<String, Object>();
+            m.put("at", l.at.toString()); m.put("symbol", l.symbol); m.put("decision", l.decision); m.put("code", l.code); m.put("reason", l.reason);
+            m.put("regime", l.regime); m.put("trend5m", l.trend5m); m.put("vwapAtr", l.vwapAtr);
+            m.put("failedBreakout", l.failedBreakout); m.put("failedBreakdown", l.failedBreakdown); m.put("minutesLeft", l.minutesLeft);
+            m.put("move10", l.move10 == null ? null : Math.round(l.move10 * 10) / 10.0);
+            m.put("move20", l.move20 == null ? null : Math.round(l.move20 * 10) / 10.0);
+            m.put("afterSkip", direction(l)); m.put("verdict", l.verdict); m.put("lean", l.lean); m.put("simNetInr", l.simOutcome == null ? null : l.simNetInr);
+            recent.add(m);
+        }
+        out.put("recent", recent);
+        return out;
+    }
+}

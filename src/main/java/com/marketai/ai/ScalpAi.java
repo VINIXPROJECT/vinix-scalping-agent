@@ -1,0 +1,383 @@
+package com.marketai.ai;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.marketai.strategy.OptionPicker;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The AI scalper's brain: one decision per wake-up, call and put options, NIFTY, BANKNIFTY and SENSEX.
+ * The app computes the indicators and notices events (see ScalpIndicators); this class asks the AI what to do with them
+ * and checks the answer. The AI chooses the option (from a short list), the stop and target on the underlying, the time
+ * limit and how sure it is. Skipping is a normal answer. Orders are placed by AgentRunner through the same sizing,
+ * audit, risk and exit steps as every other trade; this class never orders anything.
+ */
+@Component
+public class ScalpAi {
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+
+    /** take=false is a skip. optionId is one of the ids offered, or blank for the first. */
+    public record Decision(boolean take, double confidence, String optionId, double stop, double target, int timeStopMinutes, String reason, boolean put, String skipCode, String setup,
+                           boolean waiting, double trigger, int waitMinutes, String family) {
+        /** family: the kind of scalp the AI says it is (see ScalpFamily); the app checks it. */
+        public Decision(boolean take, double confidence, String optionId, double stop, double target, int timeStopMinutes, String reason, boolean put, String skipCode, String setup,
+                        boolean waiting, double trigger, int waitMinutes) {
+            this(take, confidence, optionId, stop, target, timeStopMinutes, reason, put, skipCode, setup, waiting, trigger, waitMinutes, null);
+        }
+        public Decision(boolean take, double confidence, String optionId, double stop, double target, int timeStopMinutes, String reason, boolean put, String skipCode, String setup) {
+            this(take, confidence, optionId, stop, target, timeStopMinutes, reason, put, skipCode, setup, false, Double.NaN, 0);
+        }
+        public Decision(boolean take, double confidence, String optionId, double stop, double target, int timeStopMinutes, String reason, boolean put, String skipCode) {
+            this(take, confidence, optionId, stop, target, timeStopMinutes, reason, put, skipCode, null);
+        }
+        public Decision(boolean take, double confidence, String optionId, double stop, double target, int timeStopMinutes, String reason, boolean put) {
+            this(take, confidence, optionId, stop, target, timeStopMinutes, reason, put, null);
+        }
+        public Decision(boolean take, double confidence, String optionId, double stop, double target, int timeStopMinutes, String reason) {
+            this(take, confidence, optionId, stop, target, timeStopMinutes, reason, false, null);
+        }
+    }
+
+    /** Change this whenever the prompt or the checks change: the evidence for real money belongs to one version. */
+    public static final String VERSION = "v114";
+
+    private final AiTrader ai;
+    private final boolean enabled;
+    private final double minConfidence;
+    private final int cooldownMinutes, maxCallsPerDay, maxTradesPerUnderlying, maxOpen;
+    private final long minOptionVolume;
+
+    private LocalDate day = LocalDate.MIN;
+    private int callsToday, takenToday;
+    /** Puts are allowed (paper only): the AI may buy a put when the index is falling. */
+    @org.springframework.beans.factory.annotation.Value("${ai.scalper.puts:true}") private boolean puts = true;
+    /** The AI may buy a call on a reclaim: a failed breakdown below the 20-minute low that price has taken back (paper evidence). */
+    @org.springframework.beans.factory.annotation.Value("${ai.scalper.reclaim:true}") private boolean reclaim = true;
+    public boolean reclaim() { return reclaim; }
+    public void setReclaim(boolean v) { reclaim = v; }
+    /** The setup name the AI uses for a reclaim call. */
+    public static final String RECLAIM = "RECLAIM";
+    /** Its mirror image for a put: price poked above the 20-minute high, failed, and fell back. */
+    public static final String REJECTION = "REJECTION";
+    @org.springframework.beans.factory.annotation.Value("${ai.scalper.rejection:true}") private boolean rejection = true;
+    /** The AI may answer "wait for this level" instead of buying or skipping. */
+    @org.springframework.beans.factory.annotation.Value("${ai.scalper.wait:true}") private boolean waits = true;
+    /** Longest wait for the AI's answer. A scalp decided on a picture older than this is not taken. */
+    @org.springframework.beans.factory.annotation.Value("${ai.scalper.answer-seconds:30}") private int answerSeconds = 30;
+    public int answerSeconds() { return Math.max(10, Math.min(75, answerSeconds)); }
+    public boolean rejection() { return rejection; }
+    public boolean waits() { return waits; }
+    /** True while the prompt leans towards collecting paper trades. Nothing it decides may then reach a real order. */
+    public boolean explore() { return ai != null && ai.local() || explore; }
+    public String version() { return ai != null && ai.local() ? LocalAgents.VERSION : VERSION; }
+    /** A reclaim call is counter-trend more often than not, so it needs at least this much confidence. */
+    public static final double RECLAIM_MIN_CONFIDENCE = 0.6;
+    public boolean puts() { return puts; }
+    public void setPuts(boolean v) { puts = v; }
+    private final Map<String, Instant> lastCall = new HashMap<>();
+    private final Map<String, Integer> taken = new HashMap<>();
+    private volatile String lastLine = "";
+
+    @Autowired
+    public ScalpAi(AiTrader ai,
+                   @Value("${ai.scalper.enabled:true}") boolean enabled,
+                   @Value("${ai.scalper.min-confidence:0.6}") double minConfidence,
+                   @Value("${ai.scalper.cooldown-minutes:3}") int cooldownMinutes,
+                   @Value("${ai.scalper.max-calls-per-day:60}") int maxCallsPerDay,
+                   @Value("${ai.scalper.max-trades-per-underlying:4}") int maxTradesPerUnderlying,
+                   @Value("${ai.scalper.max-open:2}") int maxOpen,
+                   @Value("${ai.scalper.min-option-volume:1000}") long minOptionVolume) {
+        this.minOptionVolume = minOptionVolume;
+        this.ai = ai; this.enabled = enabled; this.minConfidence = minConfidence; this.cooldownMinutes = cooldownMinutes;
+        this.maxCallsPerDay = maxCallsPerDay; this.maxTradesPerUnderlying = maxTradesPerUnderlying; this.maxOpen = maxOpen;
+    }
+
+    public ScalpAi(AiTrader ai, boolean enabled, double minConfidence, int cooldownMinutes, int maxCallsPerDay, int maxTradesPerUnderlying, int maxOpen) {
+        this(ai, enabled, minConfidence, cooldownMinutes, maxCallsPerDay, maxTradesPerUnderlying, maxOpen, 1000);
+    }
+
+    public ScalpAi(AiTrader ai) { this(ai, true, 0.6, 3, 60, 4, 2); }
+
+    /** Contracts traded less than this today (quantity) are not offered to the AI. */
+    public long minOptionVolume() { return minOptionVolume; }
+
+    public boolean enabled() { return enabled; }
+    public int maxOpen() { return maxOpen; }
+    public double minConfidence() { return minConfidence; }
+
+    private void rollDay(Instant now) {
+        LocalDate d = now.atZone(IST).toLocalDate();
+        if (!d.equals(day)) { day = d; callsToday = 0; takenToday = 0; lastCall.clear(); taken.clear(); }
+    }
+
+    /** True when the AI may be asked about this underlying now: switched on, under the day's call cap, and past the cooldown. */
+    public synchronized boolean mayCall(String key, Instant now) {
+        if (!enabled) return false;
+        rollDay(now);
+        if (callsToday >= maxCallsPerDay) return false;
+        Instant last = lastCall.get(key);
+        return last == null || !last.plusSeconds(60L * cooldownMinutes).isAfter(now);
+    }
+
+    private static final int DAY_START = 9 * 60 + 25, LATE_MORNING = 11 * 60 + 30, AFTERNOON = 13 * 60 + 30;
+
+    /** How many of the day's AI looks may be used by this minute, so the afternoon is never left without any. An ordinary candle keeps to an even pace;
+     *  an event (a level broken, an average crossed) may use up to 45% before 11:30, 75% before 13:30 and all of it after that. Pure. */
+    public static int allowance(int max, int minuteOfDay, int latestEntryMinute, boolean event) {
+        double share = minuteOfDay < LATE_MORNING ? 0.45 : minuteOfDay < AFTERNOON ? 0.75 : 1.0;
+        int cap = (int) Math.ceil(max * share);
+        if (event) return cap;
+        double day = Math.max(1, latestEntryMinute - DAY_START), gone = Math.max(0, Math.min(day, minuteOfDay - DAY_START));
+        return Math.min(cap, (int) Math.ceil(max * gone / day) + 3);
+    }
+
+    /** Same as mayCall, and also inside the day's pace (see allowance). triggered = a level the AI asked to wait for was reached: no cooldown, only the day's limit. */
+    public synchronized boolean mayCall(String key, Instant now, int latestEntryMinute, boolean event, boolean triggered) {
+        if (!enabled) return false;
+        rollDay(now);
+        if (ai != null && ai.local()) return true; // Java rules cost nothing: look after every finished candle, all day
+        if (triggered) return callsToday < maxCallsPerDay;
+        var t = now.atZone(IST);
+        return mayCall(key, now) && callsToday < allowance(maxCallsPerDay, t.getHour() * 60 + t.getMinute(), latestEntryMinute, event);
+    }
+
+    public synchronized void recordCall(String key, Instant now) { rollDay(now); callsToday++; lastCall.put(key, now); }
+
+    /** True while this underlying is under its trades-per-day limit. */
+    public synchronized boolean mayTake(String key, Instant now) {
+        rollDay(now);
+        return taken.getOrDefault(key, 0) < tradesAllowed(now);
+    }
+
+    /** Trades per underlying that may have been taken by this time of day. */
+    public int tradesAllowed(Instant now) {
+        if (ai == null || !ai.local()) return maxTradesPerUnderlying;
+        var z = now.atZone(IST); return paperPace(maxTradesPerUnderlying, z.getHour() * 60 + z.getMinute());
+    }
+
+    /** The Java rules alone: no cost, no comparison with Claude. */
+    public Decision decideByRules(Map<String, Object> data) { return LocalAgents.scalp(data, puts); }
+
+    /** The free local scalper finds chances all day: without this the first hour would use up every trade and the record would say nothing about the afternoon. Pure. */
+    static int paperPace(int max, int minuteOfDay) { return (int) Math.ceil(max * (minuteOfDay < LATE_MORNING ? 0.45 : minuteOfDay < AFTERNOON ? 0.75 : 1.0)); }
+
+    public synchronized void recordTake(String key, Instant now) { rollDay(now); taken.merge(key, 1, Integer::sum); takenToday++; }
+
+    @Value("${ai.scalper.explore:true}") private boolean explore = true;
+    public void note(String line) { lastLine = line == null ? "" : line; }
+
+    /** A short line for the Crew page. */
+    public synchronized String line() {
+        if (!enabled) return "";
+        return " AI scalper (" + (puts ? "calls and puts" : "calls") + " on NIFTY, BANKNIFTY, SENSEX): " + callsToday + (ai != null && ai.local() ? "" : " of " + maxCallsPerDay) + " looks, " + takenToday + " trades taken today" + (lastLine.isEmpty() ? "." : "; " + lastLine);
+    }
+
+    /** Null when the AI gave no usable answer (the caller treats that as a skip). */
+    @org.springframework.beans.factory.annotation.Value("${ai.local.comparison-enabled:false}") private boolean comparisonEnabled;
+    /** Gets Claude's answer (null = none) so its result can be followed next to the local one. */
+    private volatile java.util.function.BiConsumer<String,Decision> comparison;
+    public void onComparison(java.util.function.BiConsumer<String,Decision> sink){comparison=sink;}
+    private java.time.LocalDate comparisonDay; private int comparisonCount;
+    private final java.util.concurrent.ExecutorService comparisonPool=java.util.concurrent.Executors.newSingleThreadExecutor(r->{var t=new Thread(r,"claude-comparison");t.setDaemon(true);return t;});
+    private synchronized void compareAsync(Map<String,Object> data,Decision local){
+        if(!comparisonEnabled)return;
+        var day=java.time.LocalDate.now(IST);if(!day.equals(comparisonDay)){comparisonDay=day;comparisonCount=0;}if(comparisonCount>=3)return;comparisonCount++;
+        String lookId=String.valueOf(data.remove("lookId"));
+        comparisonPool.submit(()->{try{var remote=parse(ai.compareScalp("Evaluate this scalp snapshot independently. Return JSON decision BUY_CALL, BUY_PUT or SKIP, confidence, optionId, stop, target, timeStopMinutes and reason. Never place orders.",data));
+            var sink=comparison; if(sink!=null) sink.accept(lookId,remote);
+            ai.log("SCALP_COMPARE",String.valueOf(data.get("symbol")),"Shadow comparison", "local="+local.take()+"/"+local.optionId()+" remote="+(remote==null?"NO_ANSWER":remote.take()+"/"+remote.optionId()));
+        }catch(Exception e){ai.log("SCALP_COMPARE","-","Error",e.getClass().getSimpleName());}});
+    }
+    public Decision decide(Map<String, Object> data) {
+        if (ai != null && ai.local()) {
+            var local=LocalAgents.scalp(data,puts);
+            if(ai.hybrid()){var copy=new LinkedHashMap<String,Object>(data);copy.remove("localFacts");compareAsync(copy,local);}
+            return local;
+        }
+        data = new LinkedHashMap<>(data); data.remove("localFacts"); // what the model is sent stays as it was
+        String task = """
+                You are an intraday SCALPER for NIFTY, BANKNIFTY and SENSEX options. You can BUY_CALL (you expect the index to rise over the next 5-20 minutes), """ + (puts ? """
+                BUY_PUT (you expect the index to fall over the next 5-20 minutes; you still BUY the option, never sell) or SKIP.
+                """ : """
+                or SKIP.
+                """) + """
+                You were woken because of the events listed in "events". They are only reasons to look: decide for yourself using everything given.
+                Read the 1-minute candles (last30x1mOHLC, oldest first), the double EMA pair (ema9_1m and ema21_1m, with emaGapInRanges and barsSinceEmaSideChanged),
+                dema9_1m, "VWAP" (indices have no traded volume, so this is the average price since 09:45, not volume-weighted: price against it and its slope), the 5-minute trend, the day's open, high and low, yesterday's levels, the opening range,
+                the recent 20-minute high and low, and the shape of the last candle (a strong close near the high of a tall candle is price action in favour).
+                Price far above VWAP or EMA21 after a long run is a chase; price pushing into a recent high or yesterday's high can stall; a 5-minute trend that is DOWN
+                or MIXED against the trade needs extra evidence; a rising VWAP with price holding above EMA21 is supportive. Weigh these yourself.
+                options lists the options you may buy (id, type CE = call or PE = put, strike, premium you pay (ask), spreadPct, delta, openInterest, lot). Choose one by id. They are listed best first by
+                costOfMovePct: how much of a normal ten-minute move is eaten by the spread, the charges and time decay (thetaPerMinute). Prefer the first unless there is a reason, and skip when even the best is above 60.
+                ivPercentile, when present, says how dear options are against their own past (100 = dearest): a dear option needs a quicker, larger move. riskBudget shows what one trade may lose. openScalps are your current positions: do not stack a second trade on the same index move
+                (NIFTY, BANKNIFTY and SENSEX move together). yourRecentScalps are your last closed scalps with their R result: rupeesAfterCharges is what counts, r is only the index move: learn from them and do not repeat what just lost.
+                lessons, when present, are notes from your own finished trades. A LOSING GROUP line names a direction and time of day that has lost money: trade there only on clearly stronger evidence.
+                stop and target are UNDERLYING prices (the index level), not premiums: stop below the swing low or the EMA21/VWAP that must hold (between 0.5 and 3 x range1m away),
+                target at least 1.2 x the risk above the price and before a strong level in the way. timeStopMinutes 5-20: a scalp that has not worked by then is closed.
+                range1m is the average high-low height of a 1-minute candle (trueAtr1m also counts gaps). Fixed checks run after you: a trade against them is refused, so do not propose it.
+                Also read: regime (SIDEWAYS means price keeps crossing EMA21 inside a narrow range: skip unless a clear break is under way; BREAKOUT_TRANSITION = a quiet market is starting to move, wait for the
+                break to hold; HIGH_VOLATILITY = only after a level has really broken, with the 5-minute trend and a rising premium; LOW_VOLATILITY = usually skip), regimeFacts (efficiency20m near 1 = a straight move, near 0 = went nowhere), greenCandlesInARow and runLast10mInRanges
+                (a long run means a late entry: usually skip), failedBreakoutAbove (a recent poke above the 20-minute high that closed back below it: never a call). For each option check that the
+                premium confirms the index: premiumChangeLast5mPct should rise with the index, not lag or fall; bidQty and askQty show depth, volumeToday and oiChangeSinceFirstSeenPct show
+                participation (rising open interest with rising premium is stronger than falling). Do not buy only because a premium went up; the index must lead.
+                """ + (reclaim ? """
+                RECLAIM call (set "setup":"RECLAIM"): failedBreakdownBelow is true (price poked below the 20-minute low and closed back above it, or the event "reclaimed the 20-minute low after a failed breakdown")
+                and the last candle is green and closes above ema9_1m. It is a reversal trade, often against a 5-minute DOWN trend, so it needs more proof than a normal call: stop just below the low of the failed poke
+                (never tighter than 0.5 x range1m), target at least 1.2 x the risk above, toward VWAP, EMA21 or the 20-minute high, confidence at least 0.6. Skip it when the market is still making new lows quickly
+                (strong negative runLast10mInRanges, redCandlesInARow of 3 or more), when the call premium is not rising (premiumChangeLast5mPct), or when there is no room to the next resistance. A bounce that is only a pause in a falling market is not a reclaim.
+                """ : "") + (puts ? """
+                A PUT is the mirror image of a call: choose a PE option, stop ABOVE the price (above the swing high or the EMA21/VWAP that must keep rejecting price, 0.5-3 x range1m away),
+                target at least 1.2 x the risk BELOW the price and before a strong level in the way. Good put evidence: 5-minute trend DOWN with regime TREND_DOWN, price below VWAP, EMA21 and DEMA9,
+                a falling VWAP, a rejection at EMA21 or VWAP, a break of the 10-minute low, opening-range low or yesterday's low, the put premium rising with the index falling (premiumChangeLast5mPct),
+                failedBreakdownBelow (a poke below the 20-minute low that closed back above it) is a warning against a put. After a long red run (redCandlesInARow, runLast10mInRanges strongly negative) a put is a late entry: usually skip.
+                Only buy a put for a falling index and only a call for a rising one; if the picture is flat or mixed, SKIP.
+                """ : "") + (rejection && puts ? """
+                REJECTION put (set "setup":"REJECTION") is the mirror image of a RECLAIM call: failedBreakoutAbove is true (price poked above the 20-minute high and closed back below it), the last candle is red and closes
+                below ema9_1m. Stop just above the high of the failed poke (never tighter than 0.5 x range1m), target at least 1.2 x the risk below, confidence at least 0.6. Skip it while the market is still making new highs
+                quickly, when the put premium is not rising, or when there is no room to the next support. A pause in a rising market is not a rejection.
+                """ : "") + (waits ? """
+                WAIT_CALL or WAIT_PUT: use it instead of SKIP when the trade would be good only once price reaches ONE exact level (for example a break of the 20-minute high, or getting back above VWAP). Give "waitLevel" (an index
+                price ABOVE the current price for WAIT_CALL, BELOW it for WAIT_PUT, at most 5 x range1m away) and "waitMinutes" (3-15). The app watches the level and asks you again when it is reached; nothing is bought before that.
+                When "waitedFor" is present, that level has just been reached: decide again from the new picture. If there is no such level, SKIP.
+                """ : "") + """
+                For every trade without a "setup", give its "family". Each kind has its own conditions and is judged on its own record:
+                BREAKOUT = a level breaks in this candle and the option price is already rising (time limit 5-12 minutes); PULLBACK = the 5-minute trend is on your side and price has come back to within 1.5 x range1m of EMA21
+                and turned (8-20); RETEST = the opening-range or yesterday's level was passed earlier today, price came back to it and holds (8-20); RANGE = regime SIDEWAYS, price at the edge of the 20-minute range and turning,
+                target inside the range (5-15, paper only). The app checks the conditions. A trade that fits none of them is a weaker trade: prefer to skip or wait.
+                There is no number of trades to reach: a day without a trade is fine. yourConfidenceRecord, when present, compares the confidence you gave with how often you were right: correct yourself with it.
+                """ + (explore ? """
+                This is PAPER trading to collect evidence: you may take a trade when most, not all, of the evidence is in favour (for a call: index above VWAP and EMA21; for a put: index below VWAP and EMA21; the premium confirming, no chase, no failed breakout).
+                Skip when the picture is flat, choppy, late, or against the trade.
+                """ : """
+                Most wake-ups should end in SKIP; take a trade only when the evidence is clearly in favour.
+                """) + """
+                confidence 0..1 is your honest chance that the target comes before the stop.
+                Schema: {"decision":"BUY_CALL"|"BUY_PUT"|"WAIT_CALL"|"WAIT_PUT"|"SKIP","confidence":0..1,"optionId":"<id>"|null,"stop":number|null,"target":number|null,"timeStopMinutes":int|null,"reason":"<=45 words","setup":"RECLAIM"|"REJECTION"|null,"family":"BREAKOUT"|"PULLBACK"|"RETEST"|"RANGE"|null,"waitLevel":number|null,"waitMinutes":int|null,"skipCode":"one of SIDEWAYS|FAILED_BREAKDOWN|FAILED_BREAKOUT|EXTENDED|LATE|AGAINST_TREND|NO_CONFIRMATION|LOW_ROOM|PREMIUM_NOT_CONFIRMING|OTHER, the main reason when decision is SKIP, else null"}""";
+        JsonNode r = ai.crewCall(task, data, 900, ClaudeApi.Job.SCALPER);
+        return parse(r);
+    }
+
+    /** Reason codes for a skip, so the dashboard can count them. */
+    public static final Set<String> SKIP_CODES = Set.of("SIDEWAYS", "FAILED_BREAKDOWN", "FAILED_BREAKOUT", "EXTENDED", "LATE", "AGAINST_TREND",
+            "NO_CONFIRMATION", "LOW_ROOM", "PREMIUM_NOT_CONFIRMING", "OTHER");
+
+    static String skipCodeOf(String raw) {
+        String c = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT).replace(' ', '_');
+        return SKIP_CODES.contains(c) ? c : "OTHER";
+    }
+
+    static Decision parse(JsonNode r) {
+        if (r == null || r.isMissingNode() || !r.has("decision")) return null;
+        String dc = r.path("decision").asText("");
+        boolean wait = "WAIT_CALL".equalsIgnoreCase(dc) || "WAIT_PUT".equalsIgnoreCase(dc);
+        boolean isPut = "BUY_PUT".equalsIgnoreCase(dc) || "WAIT_PUT".equalsIgnoreCase(dc);
+        boolean take = !wait && (isPut || "BUY_CALL".equalsIgnoreCase(dc));
+        double conf = Math.max(0, Math.min(1, r.path("confidence").asDouble(0)));
+        String id = r.path("optionId").isTextual() ? r.path("optionId").asText("").trim() : "";
+        double stop = r.path("stop").isNumber() ? r.path("stop").asDouble() : Double.NaN;
+        double target = r.path("target").isNumber() ? r.path("target").asDouble() : Double.NaN;
+        int ts = r.path("timeStopMinutes").isNumber() ? r.path("timeStopMinutes").asInt() : 0;
+        String reason = r.path("reason").asText("").trim();
+        if (reason.length() > 400) reason = reason.substring(0, 400);
+        String code = take ? null : skipCodeOf(r.path("skipCode").asText(""));
+        String su = r.path("setup").asText("");
+        String setup = take && !isPut && RECLAIM.equalsIgnoreCase(su) ? RECLAIM : take && isPut && REJECTION.equalsIgnoreCase(su) ? REJECTION : null;
+        double level = wait && r.path("waitLevel").isNumber() ? r.path("waitLevel").asDouble() : Double.NaN;
+        return new Decision(take, conf, id, stop, target, ts, reason, isPut, code, setup, wait, level, wait ? r.path("waitMinutes").asInt(10) : 0,
+                take && setup == null ? com.marketai.strategy.ScalpFamily.named(r.path("family").asText("")) : null);
+    }
+
+    /** null = the call is acceptable; otherwise why it is rejected. Pure. */
+    public static String invalid(Decision d, double spot, double range1, Set<String> optionIds, double minConfidence) {
+        if (!d.take()) return "skip";
+        if (d.confidence() < minConfidence) return String.format(Locale.ROOT, "confidence %.0f%% is below the %.0f%% needed", d.confidence() * 100, minConfidence * 100);
+        if (!(spot > 0) || !(range1 > 0) || Double.isNaN(d.stop()) || Double.isNaN(d.target())) return "missing price data";
+        if (d.setup() != null && d.confidence() < Math.max(minConfidence, RECLAIM_MIN_CONFIDENCE))
+            return String.format(Locale.ROOT, (d.put() ? "a rejection put" : "a reclaim call") + " needs %.0f%% confidence, the AI gave %.0f%%", Math.max(minConfidence, RECLAIM_MIN_CONFIDENCE) * 100, d.confidence() * 100);
+        if (d.put()) { if (!(d.target() < spot && spot < d.stop())) return "for a put the stop must be above and the target below the price"; }
+        else if (!(d.stop() < spot && spot < d.target())) return "stop and target must be below and above the price (calls only)";
+        double risk = Math.abs(spot - d.stop()), reward = Math.abs(d.target() - spot);
+        if (reward < 1.2 * risk) return String.format(Locale.ROOT, "reward only %.1fx the risk (need 1.2x)", reward / risk);
+        if (risk < 0.5 * range1 || risk > 3.0 * range1) return String.format(Locale.ROOT, "risk %.1fx the normal 1-minute range (need 0.5-3x)", risk / range1);
+        if (d.timeStopMinutes() < 5 || d.timeStopMinutes() > 20) return "time limit must be 5-20 minutes";
+        if (!d.optionId().isBlank() && !optionIds.contains(d.optionId())) return "option id not in the list";
+        return null;
+    }
+
+    /**
+     * The call options the AI may choose from: valid quote, open interest, a spread within the limit, delta 0.35-0.75, the nearest
+     * expiry that qualifies, closest to delta 0.55 first. Pure.
+     */
+    public static List<OptionPicker.Candidate> shortlist(List<OptionPicker.Candidate> all, LocalDate today, boolean avoidExpiryDay, double maxSpreadPct, int limit) {
+        return shortlist(all, today, avoidExpiryDay, maxSpreadPct, limit, c -> true);
+    }
+
+    /** Same, and also only contracts that pass the extra test (the caller uses it for traded volume and market depth). */
+    public static List<OptionPicker.Candidate> shortlist(List<OptionPicker.Candidate> all, LocalDate today, boolean avoidExpiryDay, double maxSpreadPct, int limit,
+                                                         java.util.function.Predicate<OptionPicker.Candidate> extra) {
+        return shortlist(all, today, avoidExpiryDay, maxSpreadPct, limit, extra, "CE");
+    }
+
+    /** Same for one option type: "CE" (calls) or "PE" (puts). */
+    public static List<OptionPicker.Candidate> shortlist(List<OptionPicker.Candidate> all, LocalDate today, boolean avoidExpiryDay, double maxSpreadPct, int limit,
+                                                         java.util.function.Predicate<OptionPicker.Candidate> extra, String type) {
+        var ok = new ArrayList<OptionPicker.Candidate>();
+        for (var c : all) {
+            if (!extra.test(c)) continue;
+            double dl = Math.abs(c.delta());
+            if (!type.equalsIgnoreCase(c.type()) || c.expiry() == null || c.expiry().isBefore(today)) continue;
+            if (avoidExpiryDay && c.expiry().equals(today)) continue;
+            if (!(c.bid() > 0) || c.ask() < c.bid() || c.openInterest() <= 0) continue;
+            if ((c.ask() - c.bid()) / c.ask() * 100 > maxSpreadPct) continue;
+            if (dl < 0.35 || dl > 0.75) continue;
+            ok.add(c);
+        }
+        if (ok.isEmpty()) return List.of();
+        LocalDate nearest = ok.stream().map(OptionPicker.Candidate::expiry).min(Comparator.naturalOrder()).get();
+        var sameExpiry = new ArrayList<OptionPicker.Candidate>();
+        for (var c : ok) if (c.expiry().equals(nearest)) sameExpiry.add(c);
+        sameExpiry.sort(Comparator.comparingDouble((OptionPicker.Candidate c) -> Math.abs(Math.abs(c.delta()) - 0.55))
+                .thenComparingDouble(c -> (c.ask() - c.bid()) / c.ask()));
+        return List.copyOf(sameExpiry.subList(0, Math.min(limit, sameExpiry.size())));
+    }
+
+    /** The shortlist as the AI sees it: ids c1, c2, ... in the same order. */
+    public static List<Map<String, Object>> optionsView(List<OptionPicker.Candidate> list) {
+        return optionsView(list, c -> Map.of());
+    }
+
+    /** Same, with extra facts per option (traded volume, depth, open-interest change, premium move) added to each entry. */
+    public static List<Map<String, Object>> optionsView(List<OptionPicker.Candidate> list, java.util.function.Function<OptionPicker.Candidate, Map<String, Object>> extras) {
+        var out = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < list.size(); i++) {
+            var c = list.get(i);
+            var m = new LinkedHashMap<String, Object>();
+            m.put("id", "c" + (i + 1));
+            m.put("type", c.type() == null ? "CE" : c.type().toUpperCase(Locale.ROOT));
+            m.put("strike", c.strike());
+            m.put("expiry", c.expiry().toString());
+            m.put("premiumAsk", Math.round(c.ask() * 100) / 100.0);
+            m.put("spreadPct", Math.round((c.ask() - c.bid()) / c.ask() * 1000) / 10.0);
+            m.put("delta", Math.round(Math.abs(c.delta()) * 100) / 100.0);
+            m.put("openInterest", c.openInterest());
+            m.put("lot", c.lotSize());
+            m.put("costOfOneLotInr", Math.round(c.ask() * c.lotSize()));
+            m.putAll(extras.apply(c));
+            out.add(m);
+        }
+        return out;
+    }
+}

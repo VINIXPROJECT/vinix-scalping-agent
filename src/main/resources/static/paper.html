@@ -1,0 +1,1104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VINIX: AI-powered algorithmic trading</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"><style>
+:root{color-scheme:dark;--ink:#0e141b;--deck:#141c26;--raised:#1a2431;--rule:#263342;--rule-strong:#35465a;--text:#e7edf4;--dim:#93a2b4;--buy:#3cc98c;--stop:#f06d7c;--caution:#e7b552;--info:#72a7ff;--focus:#9cc2ff;
+--green:var(--buy);--red:var(--stop);--amber:var(--caution);--blue:var(--info);--muted:var(--dim)}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ink);color:var(--text);font:15px/1.5 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+a{color:var(--info)}
+h1,h2,h3{font-weight:600;letter-spacing:-.01em;margin:0}
+h2{font-size:17px}
+h3{font-size:14px;margin:18px 0 8px;color:var(--dim);font-weight:500}
+p{margin:6px 0}
+small,.muted{color:var(--dim)}
+.green{color:var(--buy)}.red{color:var(--stop)}.amber{color:var(--caution)}.blue{color:var(--info)}
+.wrap{max-width:1440px;margin:0 auto;padding:0 28px}
+button,select,input{font:inherit;font-size:14px;color:var(--text);background:var(--raised);border:1px solid var(--rule-strong);border-radius:7px;padding:8px 12px;min-height:38px}
+button{cursor:pointer;font-weight:500}
+button:hover:not(:disabled){border-color:#4d6380;background:#203043}
+button:disabled{opacity:.45;cursor:not-allowed}
+:is(button,select,input,a,summary,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.primary{background:#2f66d8;border-color:#2f66d8;color:#fff}.primary:hover:not(:disabled){background:#3a73e8;border-color:#3a73e8}
+.approve{background:#12392d;border-color:#2b7a5b;color:#bff5dc}.approve:hover:not(:disabled){background:#174a3a;border-color:#38a078}
+.reject,.danger{color:#ffc2c9;border-color:#6b3540;background:#2a1a20}.reject:hover:not(:disabled),.danger:hover:not(:disabled){background:#3a2129;border-color:#8c4351}
+.linkbtn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border-radius:7px;background:#2f66d8;color:#fff;text-decoration:none;font-weight:500;font-size:14px}
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.toolbar label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
+
+/* top bar */
+.topbar{position:sticky;top:0;z-index:20;background:rgba(14,20,27,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
+.topbar .wrap{display:flex;align-items:center;gap:18px;min-height:64px;flex-wrap:wrap;padding-block:10px}
+.brand{display:flex;align-items:baseline;gap:10px;margin-right:auto}
+.brand strong{font-size:18px;font-weight:600}
+.brand span{color:var(--dim);font-size:13px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;border:1px solid var(--rule);font-size:13px;color:var(--dim);white-space:nowrap}
+.chip::before{content:"";width:8px;height:8px;border-radius:50%;background:#4a5a6d}
+.chip.ok{color:var(--text)}.chip.ok::before{background:var(--buy)}
+.chip.wait{color:var(--text)}.chip.wait::before{background:var(--caution)}
+.meter{height:10px;border-radius:999px;background:var(--rule);overflow:hidden;margin:8px 0 4px}
+.meter>span{display:block;height:100%;width:0;background:var(--buy);transition:width .3s}
+.meter.warn>span{background:var(--caution)}.meter.bad>span{background:var(--stop)}
+.chip.bad{color:#ffd0d6;border-color:#5a2e37}.chip.bad::before{background:var(--stop)}
+.topbar-actions{display:flex;gap:8px;align-items:center}
+#emergencyResult{font-size:13px;color:var(--caution)}
+
+/* setup steps */
+.setup{margin-top:20px;border:1px solid var(--rule);border-radius:10px;background:var(--deck);display:grid;grid-template-columns:repeat(3,1fr)}
+.setup[hidden]{display:none}
+.step{padding:16px 18px;display:flex;gap:14px;align-items:flex-start;border-right:1px solid var(--rule)}
+.step:last-child{border-right:0}
+.step .num{flex:0 0 28px;height:28px;border-radius:50%;border:1.5px solid var(--rule-strong);display:grid;place-items:center;font-size:13px;font-weight:600;color:var(--dim)}
+.step.done .num{background:var(--buy);border-color:var(--buy);color:#05261a}
+.step.current .num{border-color:var(--info);color:var(--info)}
+.step strong{display:block;font-weight:600}
+.step p{font-size:13px;color:var(--dim);margin:2px 0 10px}
+.step.done p{margin-bottom:0}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:20px;margin-top:20px;align-items:start}
+.alert{margin-top:16px;padding:10px 14px;border-radius:8px;border:1px solid #6b3540;background:#2a1a20;color:#ffc9cf;white-space:pre-wrap;overflow-wrap:anywhere}
+.alert:empty{display:none}
+
+/* the ticket: the one bold element */
+.ticket{background:var(--deck);border:1px solid var(--rule);border-left:6px solid var(--rule-strong);border-radius:12px;padding:22px 24px}
+.ticket[data-ticket]{min-height:300px}
+.ticket[data-verdict=PASS]{border-left-color:var(--buy)}
+.ticket[data-verdict=WARN]{border-left-color:var(--caution)}
+.ticket[data-verdict=BLOCK]{border-left-color:var(--stop)}
+.ticket[data-state=open]{border-left-color:var(--info)}
+.ticket-head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
+.ticket-kicker{font-size:13px;color:var(--dim)}
+.ticket-title{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin-top:2px}
+.ticket-sub{color:var(--dim);font-size:14px;margin-top:4px}
+.ring{position:relative;width:76px;height:76px;flex:0 0 76px}
+.ring svg{width:76px;height:76px;transform:rotate(-90deg)}
+.ring .track{stroke:var(--rule)}
+.ring .arc{stroke:var(--caution);transition:stroke-dashoffset .9s linear}
+.ring.low .arc{stroke:var(--stop)}
+.ring .secs{position:absolute;inset:0;display:grid;place-items:center;font-size:20px;font-weight:600;line-height:1}
+.ring .secs>span{display:block;text-align:center}.ring .secs small{display:block;font-size:10px;font-weight:400;color:var(--dim);margin-top:2px}
+.levels{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin:22px 0 6px;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
+.level{padding:12px 14px;border-right:1px solid var(--rule)}
+.level:last-child{border-right:0}
+.level span{display:block;font-size:12px;color:var(--dim)}
+.level b{display:block;font-size:24px;font-weight:600;letter-spacing:-.02em;margin-top:2px}
+.level em{font-style:normal;font-size:12px;color:var(--dim)}
+.level.limit b{color:var(--text)}.level.stop b{color:var(--stop)}.level.target b{color:var(--buy)}
+.plan-lines{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:6px;font-size:14px}
+.plan-lines li{display:flex;gap:10px}
+.plan-lines li span:first-child{flex:0 0 110px;color:var(--dim)}
+.ticket-actions{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;align-items:center}
+.ticket-actions button{min-height:46px;padding:10px 22px;font-size:15px}
+.ticket-actions small{flex-basis:100%}
+.verdict{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:14px;padding:4px 10px;border-radius:6px}
+.verdict.PASS{background:#123528;color:#9ff0c9}.verdict.WARN{background:#3a2e12;color:#f6d58e}.verdict.BLOCK{background:#3b1a21;color:#ffc2ca}
+.checks{margin-top:16px;border-top:1px solid var(--rule);padding-top:12px}
+.checks summary{cursor:pointer;color:var(--text);font-weight:500}
+.checkgroup{margin-top:12px}
+.checkgroup h4{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--dim)}
+.check{display:grid;grid-template-columns:62px 150px 1fr;gap:10px;padding:5px 0;font-size:13.5px;border-bottom:1px dashed #223040}
+.check:last-child{border-bottom:0}
+.check .st{font-weight:600;font-size:12px;border-radius:4px;text-align:center;padding:1px 0;height:fit-content}
+.st.PASS{background:#123528;color:#9ff0c9}.st.WARN{background:#3a2e12;color:#f6d58e}.st.BLOCK{background:#3b1a21;color:#ffc2ca}
+.check .nm{color:var(--dim)}
+.check .rs{overflow-wrap:anywhere}
+.idle-title{font-size:22px;font-weight:600;margin-top:2px}
+.idle-note{color:var(--text);margin-top:10px;max-width:70ch}
+.reasons{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.reasons span{border:1px solid var(--rule);border-radius:6px;padding:4px 10px;font-size:13px;color:var(--dim)}
+.reasons b{color:var(--text);font-weight:600;margin-right:4px}
+
+/* money column */
+.money{display:grid;gap:12px}
+.figure{background:var(--deck);border:1px solid var(--rule);border-radius:10px;padding:14px 16px}
+.figure small{display:block;font-size:13px}
+.figure .metric,.figure .value{font-size:24px;font-weight:600;letter-spacing:-.02em;margin:2px 0}
+#metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#metrics .panel{background:var(--deck);border:1px solid var(--rule);border-radius:10px;padding:14px 16px}
+#metrics .metric{font-size:22px;font-weight:600;margin:2px 0}
+.progress{height:5px;background:#26374a;border-radius:6px;overflow:hidden;margin-top:8px}.progress span{display:block;height:100%;background:var(--info)}
+.funds{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+/* tabs */
+.tabs{margin-top:28px;border-bottom:1px solid var(--rule);display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--dim);padding:12px 16px;min-height:46px;white-space:nowrap;font-size:15px}
+.tabs button:hover:not(:disabled){background:none;color:var(--text)}
+.tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--info)}
+.tabs .count{margin-left:6px;font-size:12px;color:var(--caution)}
+.tabpanel{padding:22px 0 40px}
+.tabpanel[hidden]{display:none}
+.panel{background:var(--deck);border:1px solid var(--rule);border-radius:10px;padding:18px 20px;min-width:0}
+.stack{display:grid;gap:18px}
+.two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.lead{color:var(--dim);font-size:14px;max-width:80ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.grid .panel{padding:14px 16px;background:var(--raised)}
+.quote{font-size:21px;font-weight:600;margin:6px 0 2px}
+.quote-name{font-size:14px;font-weight:500}
+.grid .panel small{display:block}
+
+/* tables */
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;color:var(--dim);font-weight:500;font-size:13px;background:#121a23;white-space:nowrap}
+td,th{padding:10px 12px;border-bottom:1px solid var(--rule)}
+td{vertical-align:top}
+tbody tr:hover td{background:#182230}
+td small{display:block;margin-top:2px}
+td button{padding:5px 10px;min-height:30px;font-size:13px;margin:0 4px 4px 0}
+.empty{text-align:center;padding:28px;color:var(--dim)}
+.pill{display:inline-block;border-radius:5px;padding:1px 8px;font-size:12px;font-weight:600;border:1px solid var(--rule)}
+.status-PENDING{color:var(--caution)}.status-OPEN{color:var(--buy)}.status-CLOSED{color:var(--info)}.status-REJECTED{color:var(--stop)}.status-EXPIRED{color:var(--dim)}.status-BROKER_SUBMITTED{color:var(--info)}.status-ADVICE{color:#c9a7ff}.status-NOT_FILLED{color:var(--dim)}
+.modes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.mode{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule-strong);border-radius:7px;padding:7px 12px;background:var(--raised);cursor:pointer;position:relative;font-size:13px}
+.mode .tag{font-size:11px;color:var(--caution);border:1px solid currentColor;border-radius:4px;padding:0 4px;line-height:16px}
+.mode-desc{margin:10px 0 0;font-size:13px;color:var(--dim);max-width:76ch}
+.mode-desc b{color:inherit;font-weight:600}
+details.how{margin-top:8px}details.how summary{cursor:pointer;font-size:13px;color:var(--dim)}details.how p{margin:8px 0 0;max-width:76ch}
+.mode input{position:absolute;opacity:0;pointer-events:none}
+.mode strong{font-weight:600}
+.mode span{display:block;font-size:13px;color:var(--dim)}
+.mode em{font-style:normal;font-size:12px;color:var(--caution);display:block;margin-top:6px}
+.mode:has(input:checked){border-color:var(--info);background:#16233a;box-shadow:inset 0 0 0 1px var(--info)}
+.mode:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.ticket[data-state=advice]{border-left-color:#a98bff}
+.legs{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px}
+.legs li{display:grid;grid-template-columns:64px 1fr auto;gap:12px;align-items:center;border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font-size:15px}
+.legs .side{font-weight:600;font-size:13px;border-radius:5px;text-align:center;padding:2px 0}
+.legs .BUY{background:#123528;color:#9ff0c9}.legs .SELL{background:#3b1a21;color:#ffc2ca}
+.autostart{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted,#9aa4b2);cursor:pointer;margin-left:6px}
+#chipLive{cursor:pointer;background:none;font:inherit;font-size:13px;min-height:0}
+.live-confirm{display:grid;gap:10px;margin-top:12px;max-width:640px}.live-confirm[hidden],.panel[hidden]{display:none}.live-confirm label{display:flex;gap:10px;align-items:flex-start;line-height:1.45}.live-confirm input[type=text]{max-width:160px}
+#chipStrategy{cursor:pointer;background:none;font:inherit;font-size:13px;min-height:0}
+.countdown{font-size:12px;color:var(--caution);margin-top:4px}
+details.trade{max-width:420px;min-width:120px}
+details summary{cursor:pointer;color:var(--info)}
+.analysis{white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d6e5;margin-top:8px;max-height:260px;overflow:auto;font-size:14px}
+pre.list{white-space:pre-wrap;font:inherit;font-size:14px;margin:0;color:var(--text)}
+.diag-scroll{max-height:560px;overflow:auto;border:1px solid var(--rule);border-radius:8px;margin-top:12px}
+.diag-scroll th{position:sticky;top:0;z-index:1}
+.diag-scroll td{vertical-align:middle}
+.diag-scroll td:last-child{white-space:normal;min-width:220px;max-width:420px}
+.diag-progress{width:80px;height:5px;background:#26374a;border-radius:5px;overflow:hidden;margin-top:4px}.diag-progress span{display:block;height:100%;background:var(--info)}
+.diag-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px}
+.error{color:var(--stop);white-space:pre-wrap;overflow-wrap:anywhere}
+.chartgrid{display:grid;grid-template-columns:1.5fr 1fr;gap:18px}
+.chartsvg{width:100%;height:auto;display:block;min-height:180px}
+.chartlegend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-top:8px}
+.chartnote{font-size:13px;color:var(--dim)}
+
+/* audit tab */
+.report{border:1px solid var(--rule);border-radius:9px;background:var(--raised);margin-bottom:10px}
+.report>summary{list-style:none;display:grid;grid-template-columns:auto minmax(0,220px) minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 14px;color:var(--text)}
+.report>summary::-webkit-details-marker{display:none}
+.report>summary .sym{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.report>summary .hl{color:var(--dim);font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.report[open]>summary .hl{white-space:normal}
+.report .body{padding:0 14px 14px}
+.report .plan{background:#111a24;border:1px solid var(--rule);border-radius:7px;padding:10px 12px;font-size:14px;margin-bottom:6px}
+.sources td:first-child{white-space:nowrap}
+.src-ok{color:var(--buy)}.src-bad{color:var(--stop)}.src-warn{color:var(--caution)}
+footer{color:var(--dim);font-size:13px;padding:24px 0 40px;border-top:1px solid var(--rule)}
+
+@media(max-width:1100px){.hero{grid-template-columns:1fr}.two,.chartgrid{grid-template-columns:1fr}}
+@media(max-width:760px){.wrap{padding:0 16px}.setup{grid-template-columns:1fr}.step{border-right:0;border-bottom:1px solid var(--rule)}.step:last-child{border-bottom:0}
+.levels{grid-template-columns:1fr 1fr}.level:nth-child(2){border-right:0}.level:nth-child(-n+2){border-bottom:1px solid var(--rule)}
+.ticket{padding:18px 16px}.ticket-title{font-size:21px}.check{grid-template-columns:56px 1fr}.check .rs{grid-column:1/-1}
+.report>summary{grid-template-columns:auto 1fr}.report>summary .hl,.report>summary time{grid-column:1/-1}
+.topbar-actions{width:100%}.brand{width:100%}.topbar{position:static}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+footer .pill{border:0;padding:0;font-size:inherit;font-weight:500}
+td details{max-width:420px;min-width:120px}
+</style><link rel="stylesheet" href="/vinix.css"><link rel="stylesheet" href="/depth.css"><script src="/depth.js" defer></script><meta name="theme-color" content="#0d2145"><script>/* send the browser to the PIN page when the session has ended */
+(()=>{const f=window.fetch;window.fetch=async(...a)=>{const r=await f(...a);if(r.status===401){try{const j=await r.clone().json();if(j&&j.loginRequired)location.replace('/login.html?next='+encodeURIComponent(location.pathname))}catch(e){}}return r}})();</script></head><body>
+<header class="topbar"><div class="wrap">
+ <div class="brand"><strong>VINIX</strong><span>Best for AI-powered algorithmic trading.</span></div>
+ <div class="chips" role="status" aria-live="polite">
+  <span class="chip" id="chipAuth">Upstox</span>
+  <span class="chip" id="chipFeed">Market feed</span>
+  <span class="chip" id="chipSession">Market</span>
+  <span class="chip" id="chipAgent">Agent</span>
+  <button class="chip" id="chipLive" type="button" title="Turn live orders on or off in the Broker tab">Live orders: …</button>
+  <button class="chip" id="chipDay" type="button" title="Today's loss against your daily limit. Details in the Broker tab">Today</button>
+  <button class="chip ok" id="chipStrategy" type="button" title="Change the strategy in the Strategy tab">Strategy</button>
+ </div>
+ <div class="topbar-actions">
+  <a class="linkbtn" href="/chart.html" title="Live 5-minute candles, VWAP and EMAs, as the AI sees them">Live chart</a>
+  <a class="linkbtn" href="/crew.html" title="The seven agents, why each trade was taken or skipped, lessons and the kill button">Crew</a>
+  <button class="primary" id="start" disabled onclick="agent('start')">Start agent</button>
+  <button id="stop" onclick="agent('stop')">Stop agent</button>
+  <button class="danger" onclick="emergencyExit()" title="Ask the broker to exit agent-owned positions and stop new buys">Emergency exit</button>
+  <details class="more"><summary>More</summary><div class="menu">
+  <label class="autostart" title="After each Upstox login: selects Auto (best tested) and starts the agent. Live orders are not changed."><input type="checkbox" id="autoStart"> Start automatically after login</label>
+  <button id="logout" type="button" hidden title="End your PIN session on this device">Log out</button>
+  </div></details>
+  <span id="emergencyResult" role="status"></span>
+ </div>
+</div></header>
+
+<main class="wrap">
+ <div id="modeBar"></div>
+ <section class="setup" id="setup" aria-label="Get ready to trade">
+  <div class="step" id="step1"><span class="num">1</span><div><strong>Log in to Upstox</strong><p id="authState">Checking your login…</p><a class="linkbtn" href="/api/v1/auth/upstox/login" id="loginLink">Log in to Upstox</a></div></div>
+  <div class="step" id="step2"><span class="num">2</span><div><strong>Connect the market feed</strong><p id="feedState">Checking…</p><button onclick="prepareMarket()" id="connectBtn">Connect market feed</button></div></div>
+  <div class="step" id="step3"><span class="num">3</span><div><strong>Start the agent</strong><p id="startReason">Waiting for steps 1 and 2.</p></div></div>
+ </section>
+
+ <p id="error" class="alert" role="alert"></p>
+
+ <div class="hero">
+  <section class="ticket" id="ticket" aria-live="polite" aria-label="Current recommendation">
+   <div class="ticket-kicker">Recommendation</div>
+   <div class="idle-title">Loading…</div>
+  </section>
+
+  <aside class="money" aria-label="Money today">
+   <div class="funds">
+    <div class="figure"><small>Available in Upstox</small><div id="availableFunds" class="metric muted">Loading…</div><small id="fundsUpdated" role="status">Equity margin</small></div>
+    <div class="figure"><small>Margin in use</small><div id="usedFunds" class="metric muted">Loading…</div><small>Equity margin</small></div>
+   </div>
+   <div id="metrics"></div>
+  </aside>
+ </div>
+
+ <nav class="tabs" role="tablist" aria-label="Sections">
+  <button role="tab" id="tab-scanner" aria-controls="panel-scanner" aria-selected="true">Live scan</button>
+  <button role="tab" id="tab-audit" aria-controls="panel-audit" aria-selected="false">Safety checks<span class="count" id="auditCount"></span></button>
+  <button role="tab" id="tab-strategy" aria-controls="panel-strategy" aria-selected="false">Strategy</button>
+  <button role="tab" id="tab-chart" aria-controls="panel-chart" aria-selected="false">Chart</button>
+  <button role="tab" id="tab-trades" aria-controls="panel-trades" aria-selected="false">My trades</button>
+  <button role="tab" id="tab-contracts" aria-controls="panel-contracts" aria-selected="false">Contracts</button>
+  <button role="tab" id="tab-broker" aria-controls="panel-broker" aria-selected="false">Broker</button>
+  <button role="tab" id="tab-research" aria-controls="panel-research" aria-selected="false">Research</button>
+ </nav>
+
+ <!-- SCANNER -->
+ <section class="tabpanel stack" id="panel-scanner" role="tabpanel" aria-labelledby="tab-scanner">
+  <div class="two">
+   <div class="panel">
+    <div class="heading"><h2>What the agent is doing</h2><span class="pill" id="agentStatus">Loading</span></div>
+    <p id="note" class="lead">Waiting for agent status.</p>
+    <p><small id="lastScan"></small></p>
+    <p><small id="universeProgress"></small></p>
+    <p><small id="sessionState"></small> <small id="dataState"></small> <small id="tradeState" hidden></small></p>
+    <div class="toolbar" style="margin-top:12px"><button id="scan" onclick="agent('scan')">Scan now</button></div>
+    <h3>Best candidates this scan</h3>
+    <pre id="autoRanks" class="list"></pre>
+   </div>
+   <div class="panel">
+    <h2>AI explanation of the latest candidate</h2>
+    <div id="explanation" class="analysis">No analysis yet.</div>
+    <h3>Research-only signals (not tradable)</h3>
+    <pre id="liveRanks" class="list"></pre>
+   </div>
+  </div>
+  <div class="panel" id="setupsPanel" hidden>
+   <div class="heading"><h2 id="setupsTitle">Opening-range setups</h2><small>Underlying prices · refreshed every scan</small></div>
+   <p class="lead" id="setupsLead">Each underlying's 09:15–09:30 range and what the agent sees now. A recommendation is made only when a breakout is fresh, an option fits and the audit passes.</p>
+   <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Underlying</th><th>Price</th><th id="thHi">Range high</th><th id="thLo">Range low</th><th id="thAtr">Normal 5-min range</th><th>Signal levels</th><th>Status</th></tr></thead><tbody id="setupRows"></tbody></table></div>
+  </div>
+  <div class="panel" id="diagnostics">
+   <div class="heading"><h2 id="scannerTitle">Every contract being watched</h2><small id="warmupStats"></small></div>
+   <p class="lead" id="diagLead">Why each contract is or isn't a candidate. Score is the RSI-based momentum score, not a chance of profit. Risk is per lot in INR.</p>
+   <div class="toolbar" style="margin-top:12px">
+    <label>Contract<input id="diagSearch" placeholder="Search"></label>
+    <label>Side<select id="diagSide"><option value="">CE and PE</option><option>CE</option><option>PE</option></select></label>
+    <label>Status<select id="diagStatus"><option value="">All</option><option>Eligible</option><option>Audit BLOCK</option><option>Warming up</option><option>Risk budget</option><option>Live liquidity</option><option>120s cooldown</option><option>Momentum not qualified</option></select></label>
+    <label>Sort by<select id="diagSort"><option value="instrument">Contract</option><option value="premium">Premium</option><option value="score">Momentum score</option><option value="affordable">Affordable</option></select></label>
+    <label>Order<select id="diagDirection"><option value="desc">High to low</option><option value="asc">Low to high</option></select></label>
+    <label>Rows<select id="diagSize"><option>10</option><option selected>25</option><option>50</option></select></label>
+   </div>
+   <div class="diag-scroll" tabindex="0" aria-label="Watched contracts"><table><thead><tr><th>Contract</th><th>Ask</th><th>LTP</th><th>Volume</th><th>OI</th><th>Warm-up</th><th>EMA 9</th><th>EMA 20</th><th>RSI</th><th>Score</th><th>Risk / lot</th><th>Risk left</th><th>Lots</th><th>Status</th></tr></thead><tbody id="diagRows"></tbody></table></div>
+   <div class="diag-footer"><small id="diagCount"></small><div class="toolbar"><button id="diagPrev">Previous</button><span id="diagPage"></span><button id="diagNext">Next</button></div></div>
+  </div>
+ </section>
+
+ <!-- AUDIT -->
+ <section class="tabpanel stack" id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" hidden>
+  <div class="panel">
+   <div class="heading"><h2>Pre-trade audits</h2><small id="auditLoaded"></small></div>
+   <p class="lead">Every candidate is checked before it reaches you. One BLOCK stops it. Open a row to see every check.</p>
+   <div class="toolbar" style="margin:12px 0"><label>Show<select id="auditFilter"><option value="">All results</option><option>PASS</option><option>WARN</option><option>BLOCK</option></select></label></div>
+   <div id="auditList"><p class="empty">No audits yet. They appear once the agent finds a candidate.</p></div>
+  </div>
+  <div class="panel">
+   <div class="heading"><h2>Market reference data</h2><button id="refRefresh">Pull from NSE now</button></div>
+   <p class="lead">Holidays, results dates, promoter pledge, quarterly profit and auditor changes, pulled from the NSE website twice a day. Your own rows in data/events.csv and data/fundamentals.csv override them.</p>
+   <p id="refSummary" class="muted"></p>
+   <div class="scroll"><table class="sources"><thead><tr><th>Source</th><th>Result</th></tr></thead><tbody id="refRows"></tbody></table></div>
+   <p id="refFiles" class="chartnote"></p>
+  </div>
+ </section>
+
+ <!-- STRATEGY -->
+ <section class="tabpanel stack" id="panel-strategy" role="tabpanel" aria-labelledby="tab-strategy" hidden>
+  <div class="panel">
+   <div class="heading"><h2>Active strategy</h2><small id="modeNote" role="status">One at a time · applies at the next scan · remembered after restart</small></div>
+   <div class="modes" id="focusBox" role="radiogroup" aria-label="Focus"></div>
+   <p class="mode-desc" id="focusNote"></p>
+   <div class="modes" id="modes" role="radiogroup" aria-label="Active strategy"></div>
+   <p class="mode-desc" id="modeDesc"></p>
+   <details class="how"><summary>How recommendations are made</summary><p id="setupText" class="lead">Loading…</p></details>
+  </div>
+  <div class="panel" id="aiPanel">
+   <div class="heading"><h2>AI trader</h2><small id="aiState" role="status">Loading…</small></div>
+   <p class="mode-desc">Judges each audited signal and proposes its own trades. Shadow = no money; Live = places orders only after a proven shadow record.</p>
+   <details class="how"><summary>How the AI trader works</summary><p class="lead">The AI (Claude or OpenAI) judges every rule signal that passes the audit (take or skip, size, tighter stop or target) and every few minutes proposes its own trades. In <b>Shadow</b> its decisions are only followed by the no-money forward test. In <b>Live</b> it places real orders without your click, but each part only after its own shadow record is proven (20+ closed trades, profitable, and for judging, its picks beat what it skipped). It can never override the audit, your risk limits or the live-orders switch.</p></details>
+   <div class="toolbar" style="margin:12px 0" role="group" aria-label="AI trader mode"><button type="button" data-ai="OFF">Off</button><button type="button" data-ai="SHADOW">Shadow (no money)</button><button type="button" class="approve" data-ai="LIVE">Live: AI places orders</button><button type="button" id="aiTest">Test connection</button></div>
+   <p role="status" id="aiTestResult" class="muted"></p>
+   <div class="live-confirm" id="aiConfirm" hidden><label for="aiWord">Type LIVE to let the AI place real orders without asking you</label><input type="text" id="aiWord" autocomplete="off" spellcheck="false"><div class="toolbar"><button type="button" class="approve" id="aiGo" disabled>Turn on AI live trading</button><button type="button" id="aiCancel">Cancel</button></div></div>
+   <p class="chartnote" id="aiNote"></p>
+   <h3>Shadow record</h3><div class="scroll"><table><thead><tr><th>Part</th><th>Closed trades</th><th>Win rate</th><th>Per trade</th><th>Rupees after charges</th><th>Live trading</th></tr></thead><tbody id="aiReady"></tbody></table></div>
+   <h3>Latest AI decisions: index calls (NIFTY, BANKNIFTY, SENSEX)</h3><div class="scroll"><table><thead><tr><th>Time</th><th>Type</th><th>Underlying</th><th>Decision</th><th>Reason</th></tr></thead><tbody id="aiLogIdx"></tbody></table></div>
+   <h3>Latest AI decisions: stocks</h3><div class="scroll"><table><thead><tr><th>Time</th><th>Type</th><th>Underlying</th><th>Decision</th><th>Reason</th></tr></thead><tbody id="aiLogStk"></tbody></table></div>
+  </div>
+  <div class="panel" id="ctxPanel">
+   <div class="heading"><h2>Context agent</h2><small id="ctxState" role="status">Loading…</small></div>
+   <p class="mode-desc">Labels each underlying Go, Caution or Skip before the rules run. Shadow only: it never blocks or changes a suggestion.</p>
+   <details class="how"><summary>How the context agent works</summary><p class="lead">A second AI reads each underlying's candles, gap, trend, the F&amp;O ban list and your event file (no news feed) and gives it a label and a lean (up, down or neutral). Every rule signal is then matched to the label that was current when it appeared, and the tables below show how those signals ended. The labels can become a filter only if signals on Skip days clearly did worse than on Go days, and that is a decision for you to make later: nothing is blocked today.</p></details>
+   <div class="toolbar" style="margin:12px 0"><label class="autostart" style="display:flex;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ctxOn"> Run the context agent</label></div>
+   <p class="chartnote" id="ctxNote"></p>
+   <h3>Do the labels help?</h3><p class="lead" id="ctxReading"></p>
+   <div class="scroll"><table><thead><tr><th>Label</th><th>Signals</th><th>Win rate</th><th>Per signal</th></tr></thead><tbody id="ctxOut"></tbody></table></div>
+   <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Direction</th><th>Signals</th><th>Win rate</th><th>Per signal</th></tr></thead><tbody id="ctxLean"></tbody></table></div>
+   <h3>Latest labels</h3><div class="scroll"><table><thead><tr><th>Underlying</th><th>Label</th><th>Lean</th><th>Reason</th><th>Updated</th></tr></thead><tbody id="ctxRows"></tbody></table></div>
+  </div>
+  <div class="panel" id="pickPanel">
+   <div class="heading"><h2>Stock picker agent</h2><small id="pickState" role="status">Loading…</small></div>
+   <p class="mode-desc">Ranks the few indices and F&amp;O stocks that look best to focus on in the next hour. Shadow only: the scanner still looks at everything, and a suggestion is only tagged when its stock was picked.</p>
+   <details class="how"><summary>How the stock picker works</summary><p class="lead">An AI reads each watched underlying's candles, gap, trend, the F&amp;O ban list and your event file (no news feed) and picks up to five with a direction. Each rule signal is matched to the list that was current when it appeared, and the table below shows how signals on picked underlyings ended compared with the others. The picks can steer the scanner only if picked underlyings clearly did better over enough signals, and that is a decision for you to make.</p></details>
+   <div class="toolbar" style="margin:12px 0"><label class="autostart" style="display:flex;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="pickOn"> Run the stock picker</label></div>
+   <p class="chartnote" id="pickNote"></p>
+   <h3>Do the picks help?</h3><p class="lead" id="pickReading"></p>
+   <div class="scroll"><table><thead><tr><th>Signals</th><th>Count</th><th>Win rate</th><th>Per signal</th></tr></thead><tbody id="pickOut"></tbody></table></div>
+   <h3>Latest picks</h3><div class="scroll"><table><thead><tr><th>Rank</th><th>Underlying</th><th>Direction</th><th>Reason</th></tr></thead><tbody id="pickRows"></tbody></table></div>
+  </div>
+  <div class="panel" id="finderPanel">
+   <div class="heading"><h2>Strategy finder</h2><small id="finderState" role="status">Loading…</small></div>
+   <p class="lead" id="finderLead">For NIFTY, BANKNIFTY, SENSEX and 40 liquid F&O stocks, tries 82 versions of seven rule types (scalp, bounce after a fall, range scalp at support, opening-range breakout, VWAP pullback, previous-day high/low break, gap reversal) on past candles after charges. It picks one using the older months only, then checks it on the newest months, which it never saw. Only a rule that makes money on both, and in the newest month on its own, is approved; the "Auto: best tested" strategy trades only approved rules.</p>
+   <div class="toolbar" style="margin:12px 0"><button class="primary" id="finderRun" type="button">Find the best strategy</button><small class="muted" id="finderHint">Runs by itself in the background once a day after login; the button is only for an extra run. Takes about 10-30 minutes in the background.</small></div>
+   <div class="scroll"><table><thead><tr><th>Underlying</th><th>Result</th><th>Rule</th><th>Training months</th><th>Unseen months</th></tr></thead><tbody id="finderRows"></tbody></table></div>
+   <p class="chartnote" id="finderNote"></p>
+  </div>
+  <div class="panel" id="researchPanel">
+   <div class="heading"><h2>AI rule researcher (index calls)</h2><small id="researchState" role="status">Loading…</small></div>
+   <p class="lead">When the strategy finder finds no rule that works on NIFTY, BANKNIFTY or SENSEX, the AI studies how the rules did and proposes new calls-only variants (only the numbers of two rule types can change). The app, not the AI, tests each one on history with the same bar as the finder, raised a little as more rules are tried. A rule that passes is followed on paper only. After 20 closed paper trades that are positive after charges it becomes the index's approved calls rule. It runs by itself after 15:40 on trading days.</p>
+   <div class="toolbar" style="margin:12px 0"><button class="primary" id="researchRun" type="button">Run research now</button><small class="muted" id="researchNote"></small></div>
+   <div class="scroll"><table><thead><tr><th>Index</th><th>Rule</th><th>Status</th><th>Training</th><th>Unseen</th><th>Notes</th></tr></thead><tbody id="researchRows"></tbody></table></div>
+  </div>
+  <div class="panel" id="historyPanel">
+   <div class="heading"><h2>Test the setup on history</h2></div>
+   <p class="lead">Runs the live rule on months of 1-minute candles of the underlying and scores every simulated trade in R (1R = the risk to the stop), after charges. The audit blocks recommendations on an underlying whose test loses money.</p>
+   <div class="toolbar" style="margin:12px 0"><label>Underlying<select id="btUnderlying"></select></label><label>History<select id="btMonths"><option value="3">3 months</option><option value="6" selected>6 months</option><option value="12">12 months</option></select></label><button class="primary" id="btRun" style="align-self:flex-end">Run test</button></div>
+   <p id="btNote" class="chartnote" role="status"></p>
+   <h3>Tests</h3><div class="scroll"><table><thead><tr><th>Underlying</th><th>History</th><th>State</th><th>Progress</th></tr></thead><tbody id="btRuns"></tbody></table></div>
+   <h3>Results (select one for details)</h3><div class="scroll"><table><thead><tr><th>Underlying</th><th>Period</th><th>Trades</th><th>Win rate</th><th>Per trade</th><th>Profit factor</th><th>Worst drawdown</th><th>Verdict</th></tr></thead><tbody id="btResults"></tbody></table></div>
+  </div>
+  <div class="panel" id="btDetail"><p class="empty">Select a result above to see it by type of day, direction, period and month.</p></div>
+  <div class="panel">
+   <div class="heading"><h2>Forward test without money</h2></div>
+   <p class="lead">Every recommendation is followed on live prices until its stop, target or time stop, whether you approve it, reject it or let it expire. This is the real test: judge the strategy on at least 50 of these before trading it live.</p>
+   <div class="grid" id="fwdMetrics" style="margin-top:12px"></div>
+   <p id="fwdProgress" class="chartnote"></p>
+   <h3>By strategy</h3>
+   <div class="scroll"><table><thead><tr><th>Strategy</th><th>Finished</th><th>Total R</th><th>Total INR after charges</th></tr></thead><tbody id="fwdByStrategy"></tbody></table></div>
+   <h3>Recent</h3>
+   <div class="scroll"><table><thead><tr><th>Created</th><th>Trade</th><th>Side</th><th>Underlying stop / target</th><th>Outcome</th><th>Result</th><th>INR after charges</th></tr></thead><tbody id="fwdRows"></tbody></table></div>
+  </div>
+ </section>
+
+ <!-- CHART -->
+ <section class="tabpanel stack" id="panel-chart" role="tabpanel" aria-labelledby="tab-chart" hidden>
+  <iframe id="chartFrame" title="Live 5-minute chart" style="width:100%;height:calc(100vh - 220px);min-height:620px;border:0;border-radius:14px;background:transparent" loading="lazy"></iframe>
+ </section>
+
+ <!-- TRADES -->
+ <section class="tabpanel stack" id="panel-trades" role="tabpanel" aria-labelledby="tab-trades" hidden>
+  <div class="panel">
+   <div class="heading"><h2>All recommendations</h2>
+    <div class="toolbar"><input id="search" placeholder="Search contracts" aria-label="Search contracts"><select id="filter" aria-label="Filter by status"><option value="">All statuses</option><option>PENDING</option><option>OPEN</option><option>CLOSED</option><option>EXPIRED</option><option>REJECTED</option><option>BROKER_SUBMITTED</option><option>NOT_FILLED</option><option>ADVICE</option></select></div></div>
+   <div class="scroll"><table><thead><tr><th>Contract</th><th>Strike</th><th>Status</th><th>Entry</th><th>Stop</th><th>Target</th><th>Qty</th><th>P&amp;L</th><th>Actions and reasoning</th></tr></thead><tbody id="rows"></tbody></table></div>
+   <div class="diag-footer"><small id="tradeCount"></small><div class="toolbar"><button onclick="page=Math.max(0,page-1);renderRows()">Previous</button><span id="pageInfo"></span><button onclick="page++;renderRows()">Next</button></div></div>
+  </div>
+  <div class="panel"><div class="heading"><h2>Realized P&amp;L over closed trades</h2><strong id="chartPnl"></strong></div><div id="pnlChart"></div><p id="pnlStats" class="chartnote"></p><p class="chartnote">Closed trades in the order they were created. Excludes charges and open positions.</p></div>
+ </section>
+
+ <!-- CONTRACTS -->
+ <section class="tabpanel stack" id="panel-contracts" role="tabpanel" aria-labelledby="tab-contracts" hidden>
+  <div class="panel">
+   <h2>Find a contract</h2>
+   <p class="lead">Browse every underlying and expiry. Add one contract to your watchlist, or load up to 40 strikes around a centre strike you choose.</p>
+   <div class="toolbar" style="margin-top:12px">
+    <button onclick="loadUniverse()">Load contract list</button>
+    <input id="symbolSearch" placeholder="Search underlying" aria-label="Search underlying">
+    <select id="underlyingSelect" aria-label="Underlying"></select>
+    <select id="expirySelect" aria-label="Expiry"></select>
+    <input id="strikeSearch" placeholder="Filter strike" aria-label="Filter strike">
+    <select id="sideSelect" aria-label="Side"><option value="">CE and PE</option><option>CE</option><option>PE</option></select>
+   </div>
+   <div class="toolbar" style="margin-top:8px">
+    <select id="contractSelect" aria-label="Contract"></select><button onclick="addSelected()">Add to watchlist</button>
+    <input id="centerStrike" type="number" placeholder="Centre strike" aria-label="Centre strike"><button onclick="loadWatch()">Load nearby strikes</button>
+    <button onclick="liveSnapshot()">Refresh prices</button>
+   </div>
+   <p id="universeNote" class="muted"></p>
+   <p id="snapshotNote" class="chartnote" role="status">Choose an expiry to see prices.</p>
+   <div class="scroll" style="max-height:420px"><table><thead><tr><th>Strike</th><th>Side</th><th>Lot size</th><th>Last price (snapshot)</th><th>Volume</th><th>OI</th></tr></thead><tbody id="chainRows"></tbody></table></div>
+  </div>
+  <div class="panel"><div class="heading"><h2>Watchlist</h2><small>Live ask, or last price marked stale · INR</small></div><div class="grid" id="quotes"></div></div>
+  <div class="chartgrid">
+   <div class="panel"><div class="heading"><div><h2>Premium and trade levels</h2><small id="chartContract"></small></div><div class="toolbar"><select id="chartInstrument" aria-label="Chart contract"></select><select id="chartRange" aria-label="Chart range"><option value="60">5 min</option><option value="180">15 min</option><option value="720">1 hour</option></select></div></div><div id="premiumChart"></div><div class="chartlegend"><span class="blue">● Premium</span><span>— Entry</span><span class="red">— Stop</span><span class="green">— Target</span></div><p id="levelNote" class="chartnote"></p><p class="chartnote">Sampled from live asks while this page is open; not exchange candles.</p></div>
+   <div class="panel"><h2>Create a recommendation yourself</h2><p class="lead">Only one pending recommendation or open position at a time.</p><div class="toolbar" style="margin-top:12px"><select id="instrument" aria-label="Contract"></select><button class="primary" id="createCandidate" onclick="post('/candidate?instrument='+encodeURIComponent($('instrument').value))">Create recommendation</button></div><div id="riskPreview" class="analysis" aria-live="polite"></div></div>
+  </div>
+ </section>
+
+ <!-- BROKER -->
+ <section class="tabpanel stack" id="panel-broker" role="tabpanel" aria-labelledby="tab-broker" hidden>
+  <div class="panel"><div class="heading"><h2>Upstox account (read only)</h2><button id="brokerRefresh">Refresh</button></div><p id="brokerStream" class="muted">Order stream: checking</p><p id="expiryState" class="muted"></p><div id="brokerAccount" class="scroll"></div></div>
+  <div class="panel" id="safetyPanel"><div class="heading"><h2>Safety and alerts</h2><small id="safetyState" role="status">Loading…</small></div>
+   <h3>Dashboard access</h3>
+   <p id="accessState" class="muted">Loading…</p>
+   <h3>Auto-trading</h3>
+   <p id="atText" class="muted">Loading…</p>
+   <div class="toolbar" role="group" aria-label="Auto-trading"><button type="button" id="atOn">Turn on auto-trading</button><button type="button" id="atOff" hidden>Turn off auto-trading</button></div>
+   <div class="live-confirm" id="atConfirm" hidden><label for="atWord">Type AUTO to let the agent approve and place suggestions from the approved rule without asking you</label><input type="text" id="atWord" autocomplete="off" spellcheck="false"><div class="toolbar"><button type="button" class="approve" id="atGo" disabled>Turn on</button><button type="button" id="atCancel">Cancel</button></div></div>
+   <h3>AI pilot (paper only)</h3>
+   <p id="apText" class="muted">Loading…</p>
+   <div class="toolbar" role="group" aria-label="AI pilot"><button type="button" id="apOn">Turn on AI pilot</button><button type="button" id="apOff" hidden>Turn off AI pilot</button></div>
+   <div class="live-confirm" id="apConfirm" hidden><label for="apWord">Type PILOT to let the AI run the day on paper: it decides every suggestion, picks the strategy each morning and sends an end-of-day report</label><input type="text" id="apWord" autocomplete="off" spellcheck="false"><div class="toolbar"><button type="button" class="approve" id="apGo" disabled>Turn on</button><button type="button" id="apCancel">Cancel</button></div></div>
+   <div id="apLiveBox" hidden>
+    <h4>Live trading for today (real money)</h4>
+    <ul id="apLiveList" class="muted"></ul>
+    <p class="muted" id="apLiveNote"></p>
+    <div class="live-confirm" id="apLiveArm"><label for="apLiveWord">Type LIVE to arm real orders for today only. The AI judge then places real orders through its own proven-record gate, inside your risk limit and the daily loss stop. A restart or the end of the day disarms it.</label><input type="text" id="apLiveWord" autocomplete="off" spellcheck="false"><div class="toolbar"><button type="button" class="approve" id="apLiveGo" disabled>Arm live for today</button></div></div>
+    <div class="toolbar"><button type="button" id="apLiveOff" hidden>Disarm live now</button></div>
+   </div>
+   <h3>Expiry-day live orders (real money)</h3>
+   <p id="xlText" class="muted">Loading…</p>
+   <div class="live-confirm" id="xlArm"><label for="xlWord">Type LIVE to arm real orders for expiry-day calls today only: a call that expires today with an ask of INR 2 to INR 20, one lot, at most 2 trades, stopping after the first loss. The pre-trade audit, your risk limit and the daily loss stop still apply. These rules are not tested on expiry days. A restart or the end of the day disarms it.</label><input type="text" id="xlWord" autocomplete="off" spellcheck="false"><div class="toolbar"><button type="button" class="approve" id="xlGo" disabled>Arm expiry-day live</button></div></div>
+   <div class="toolbar"><button type="button" id="xlOff" hidden>Disarm expiry-day live</button></div>
+   <h3>Today's loss stop</h3>
+   <div class="meter" id="dayMeter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Share of today's loss limit used"><span id="dayFill"></span></div>
+   <p id="dayText" class="muted">Loading…</p>
+   <h3>Losing-streak pause</h3>
+   <p id="lsText" class="muted">Loading…</p>
+   <div id="lsBox" hidden>
+    <div class="scroll"><table><thead><tr><th>Trade</th><th>Entry to exit</th><th>Result</th><th>Closed at</th></tr></thead><tbody id="lsRows"></tbody></table></div>
+    <ul class="muted" id="lsFacts" style="margin:8px 0 0 18px"></ul>
+    <h4 style="margin:14px 0 4px">What went wrong (AI)</h4>
+    <p id="lsSummary" class="lead"></p>
+    <div class="scroll"><table><thead><tr><th>Trade</th><th>Cause</th><th>Avoidable</th></tr></thead><tbody id="lsCauses"></tbody></table></div>
+    <h4 id="lsChangesH" style="margin:14px 0 4px">Changes to consider</h4>
+    <ul id="lsChanges" style="margin:0 0 0 18px"></ul>
+    <h4 style="margin:18px 0 4px">Plan for the next session (AI study)</h4>
+    <p id="lsStudyNote" class="muted"></p>
+    <div id="lsStudy" hidden>
+     <p id="lsView" class="lead"></p>
+     <div class="scroll"><table><thead><tr><th>Focus on</th><th>Side</th><th>Rule</th><th>Why</th></tr></thead><tbody id="lsFocus"></tbody></table></div>
+     <h4 style="margin:12px 0 4px">Avoid</h4>
+     <ul id="lsAvoid" style="margin:0 0 0 18px"></ul>
+     <h4 style="margin:12px 0 4px">Rule notes to test</h4>
+     <ul id="lsRuleNotes" style="margin:0 0 0 18px"></ul>
+     <h4 style="margin:12px 0 4px">Next session</h4>
+     <p id="lsNext" class="lead"></p>
+     <p id="lsCaveat" class="muted"></p>
+    </div>
+   </div>
+   <div id="lsEvBox" hidden>
+    <h4 style="margin:18px 0 4px">What past signals show</h4>
+    <p id="lsEvHead" class="muted"></p>
+    <div class="scroll"><table><thead><tr><th>Group</th><th>Bucket</th><th>Signals</th><th>Win rate</th><th>Per signal</th></tr></thead><tbody id="lsEv"></tbody></table></div>
+   </div>
+   <h3>Approved rules</h3>
+   <p class="mode-desc">Each approved rule is watched live, including signals you did not approve. After 4 lost signals in a row, or 8 signals adding up to -2.5R or worse, the rule is switched off until the strategy finder approves it again on fresh data.</p>
+   <div class="scroll"><table><thead><tr><th>Underlying</th><th>Rule</th><th>Status</th><th>Signals since approval</th><th>Last 8 signals</th><th>Losing run</th></tr></thead><tbody id="guardRows"></tbody></table></div>
+   <h3>Telegram alerts</h3>
+   <p id="tgState" class="muted">Loading…</p>
+   <div class="toolbar" style="margin:10px 0"><button type="button" id="tgTest">Send test message</button></div>
+   <p role="status" id="tgResult" class="muted"></p>
+   <details class="how"><summary>How to set up Telegram</summary>
+    <p class="lead">1) In Telegram, search for <b>@BotFather</b>, send <code>/newbot</code> and follow the questions. It replies with a <b>bot token</b>. 2) Open your new bot and send it <i>hi</i> (it can only message you after that). 3) Search for <b>@userinfobot</b> and send it any message: it replies with your <b>ID number</b>. 4) In IntelliJ open Run, Edit Configurations, Environment variables and add <code>TELEGRAM_BOT_TOKEN</code> (the token) and <code>TELEGRAM_CHAT_ID</code> (your ID number). 5) Restart the app, press Ctrl+Shift+R, then press Send test message.</p>
+    <p class="lead">You get a message for each new suggestion, when today's loss limit pauses suggestions, when a rule is switched off or back on, and for broker warnings. Alerts only inform you: approving still happens on this dashboard, within 60 seconds. Keep the token in IntelliJ's environment variables, never in files or chat.</p>
+   </details>
+   <details class="how"><summary>WhatsApp (optional, same messages)</summary>
+    <p id="waState" class="muted">Loading…</p>
+    <div class="toolbar" style="margin:10px 0"><button type="button" id="waTest">Send test message</button><label class="autostart" style="flex-direction:row;align-items:center;white-space:nowrap"><input type="checkbox" id="waOn" style="width:auto;margin:0"> Send alerts to WhatsApp</label></div>
+    <p role="status" id="waResult" class="muted"></p>
+    <p class="lead">Free option through CallMeBot: save the bot's number from callmebot.com (Free WhatsApp API, Send Messages) in your phone, send it <i>I allow callmebot to send me messages</i>, and put the key it replies with in <code>CALLMEBOT_APIKEY</code>, with <code>WHATSAPP_PHONE</code> (country code, digits only). Or use Twilio: <code>TWILIO_SID</code>, <code>TWILIO_TOKEN</code> and <code>WHATSAPP_PHONE</code>.</p>
+   </details>
+  </div>
+  <div class="panel" id="livePanel"><div class="heading"><h2>Live orders</h2><small id="liveState" role="status">Checking…</small></div>
+   <p class="lead" id="liveLead">When live orders are on, Approve sends a real buy order to Upstox. When they are off, you still get every recommendation, but nothing is ordered.</p>
+   <div class="toolbar" style="margin-top:12px"><button id="liveOn" type="button" class="approve">Turn on live orders</button><button id="liveOff" type="button" class="reject">Turn off live orders</button></div>
+   <div class="live-confirm" id="liveConfirm" hidden>
+    <label><input type="checkbox" id="liveEligible"> <span>My Upstox account may place API orders from this computer (SEBI retail-algo rules, such as a registered static IP), and I understand Approve will spend real money.</span></label>
+    <label for="liveWord">Type LIVE to confirm</label><input type="text" id="liveWord" autocomplete="off" spellcheck="false" aria-describedby="liveLead">
+    <div class="toolbar"><button id="liveConfirmBtn" type="button" class="approve" disabled>Turn on now</button><button id="liveCancel" type="button">Cancel</button></div>
+   </div>
+   <p class="muted" id="liveNote" role="status"></p>
+  </div>
+  <div class="panel"><h2>Execution ledger</h2><p id="liveProtection" role="status">Checking protection…</p><p id="liveBrokerStats" class="muted"></p><p id="ledgerNote" class="muted">Loading…</p><div class="scroll"><table><thead><tr><th>Instrument</th><th>Side</th><th>Broker ID</th><th>Status</th><th>Filled</th><th>Pending</th><th>Average</th></tr></thead><tbody id="ledgerRows"></tbody></table></div></div>
+  <div class="panel"><div class="heading"><h2>Recovery check (read only)</h2><button id="recoveryRefresh">Check again</button></div><p id="recoveryStatus">Checking broker exposure…</p><div id="recoveryRows" class="scroll"></div></div>
+  <div class="panel"><h2>Protective exits rehearsal (sandbox only)</h2><p class="lead">5% stop-loss and 10% target on a sandbox position. Live positions are not protected by this.</p><div id="protectionState"></div><div class="toolbar" style="margin-top:12px"><input id="protectKey" placeholder="NSE_FO|instrument ID" aria-label="Instrument key"><input id="protectQty" type="number" min="1" placeholder="Quantity" aria-label="Quantity"><input id="protectFill" type="number" min="0.01" step="0.01" placeholder="Sandbox fill price" aria-label="Sandbox fill price"><button onclick="protectAction('arm')">Arm rehearsal</button><button onclick="protectAction('disarm')">Disarm rehearsal</button></div><p id="protectError" role="status"></p></div>
+ </section>
+
+ <!-- RESEARCH -->
+ <section class="tabpanel stack" id="panel-research" role="tabpanel" aria-labelledby="tab-research" hidden>
+  <div class="panel"><h2>AI review of your recommendations</h2><p id="aiProviders" class="muted">Loading AI settings…</p><div class="toolbar" style="margin-top:10px"><button onclick="runResearch('performance',this)">Review performance</button><button onclick="runResearch('strategy',this)">Suggest strategy improvements</button></div><p class="chartnote">Runs only when you click. Uses OpenAI credits and your recent recommendation records.</p><pre id="researchResult" class="list" aria-live="polite"></pre></div>
+  <div class="panel"><h2>Historical candles</h2><p class="lead">One-minute candles for the contract selected in Contracts, up to 30 days.</p><div class="toolbar" style="margin-top:10px"><input type="date" id="historyFrom" aria-label="From"><input type="date" id="historyTo" aria-label="To"><button onclick="loadHistory()">Get candles</button></div><p id="candleProgress" class="chartnote"></p><pre id="historyResult" class="list" style="max-height:320px;overflow:auto"></pre></div>
+ </section>
+
+ <footer><span id="connection" role="status">Connecting…</span> · <span id="updated">Waiting for data</span> · Refreshes every second · You have 60 seconds to approve a recommendation</footer>
+</main>
+
+<script>
+const $=id=>document.getElementById(id),base='/api/v1/paper';let page=0;let state=null,busy=false,loading=false,clockOffset=0;const money=v=>v==null?'—':Number(v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});const tone=v=>v>0?'green':v<0?'red':'muted';function el(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}function metric(label,value,detail,cls,progress){let n=el('div',null,'panel');n.append(el('small',label),el('div',value,'metric '+(cls||'')),el('small',detail));if(progress!=null){let p=el('div',null,'progress'),s=el('span');s.style.width=Math.min(100,Math.max(0,progress))+'%';p.append(s);n.append(p)}return n}async function request(url,method='GET'){const r=await fetch(url,{method,cache:'no-store'});if(!r.ok){let msg='';try{let j=await r.json();msg=j.message||j.detail||''}catch{}throw Error(msg||`Request rejected (${r.status}). Server did not return a rejection reason.`)}return r.json()}function render(s){state=s;const trades=s.trades||[],open=trades.filter(t=>t.status==='OPEN'),pending=trades.filter(t=>t.status==='PENDING');$('metrics').replaceChildren(metric('Risk capital','₹'+money(s.capital),'From your risk limits, not broker funds'),metric("Today's realized P&L",'₹'+money(s.dailyPnl),'Closed trades today',tone(s.dailyPnl)),metric('Open P&L','₹'+money(open.reduce((a,t)=>a+Number(t.pnl||0),0)),`${open.length} open · ${pending.length} pending`,tone(open.reduce((a,t)=>a+Number(t.pnl||0),0))),metric('Trades today',`${s.dailyTrades} of ${s.dailyTradeLimit??5}`,'Daily limit from your settings','',s.dailyTrades/(s.dailyTradeLimit||5)*100),metric('Risk left today','₹'+money(s.riskLeftToday),`Of ₹${money(s.dailyLossLimit)} daily loss limit · ₹${money(s.riskPerTrade)} per trade`,s.riskLeftToday<=0?'red':'',s.dailyLossLimit?s.riskLeftToday/s.dailyLossLimit*100:null),metric('Capital in use','₹'+money(s.capitalInUse),`${s.capital?Math.round(s.capitalInUse/s.capital*100):0}% of ₹${money(s.capital)} risk capital`,'',s.capital?s.capitalInUse/s.capital*100:null),metric('Net after charges','₹'+money(s.netPnlAfterCharges),`Realized ₹${money(s.dailyPnl)} less ₹${money(s.chargesToday)} charges`,tone(s.netPnlAfterCharges)),metric('Market',s.marketOpen?'Open':'Closed',s.marketOpen?'Regular session':'Outside 09:15–15:30 IST',s.marketOpen?'green':'muted'));let quotes=[];for(const k of Object.keys(s.contracts||{})){let c=s.contracts?.[k],n=el('div',null,'panel');n.append(el('small',k),el('div',c?.tradingSymbol||k,'quote-name'),el('div',s.prices?.[k]!=null?'₹'+money(s.prices[k]):s.displayQuotes?.[k]?'₹'+money(s.displayQuotes[k].ltp)+' LTP (STALE)':'Awaiting quote','quote'),el('small',c?`Expiry ${c.expiryDate} · Lot ${c.lotSize}`:'Contract details unavailable'));if(s.displayQuotes?.[k])n.append(el("small","Last exchange trade: "+new Date(s.displayQuotes[k].exchangeTime).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST"));const b=s.affordability?.[k];if(b){n.append(el("small",b.affordable?`${b.eligibleLots} eligible lots`:"Not affordable",b.affordable?"green":"red"),el("small",`Risk/lot ₹${money(b.riskPerLot)} / ₹${money(b.availableRisk)}`),el("small",`Max premium (conservative) ₹${money(b.maximumPremium)}`))}quotes.push(n)}$('quotes').replaceChildren(...quotes);for(const id of ['instrument','chartInstrument']){const select=$(id),old=select.value;select.replaceChildren(...Object.entries(s.contracts||{}).map(([k,c])=>new Option(c.tradingSymbol,k)));if([...select.options].some(o=>o.value===old))select.value=old;}renderRisk();renderRows();sampleCharts(s)}
+
+const historyByKey=new Map();
+function sampleCharts(s){const now=Date.now();for(const [key,raw] of Object.entries(s.prices||{})){if(raw==null||!Number.isFinite(Number(raw)))continue;const c=s.contracts?.[key],identity=c?.instrumentKey||c?.tradingSymbol||key;let h=historyByKey.get(key);if(!h||h.identity!==identity)h={identity,points:[]};h.points.push({x:now,y:Number(raw)});h.points=h.points.filter(p=>p.x>=now-3600000).slice(-900);historyByKey.set(key,h)}drawCharts()}
+function plot(id,points,levels=[],time=false){const host=$(id);host.replaceChildren();if(!points.length){host.append(el('div','No chart data yet.','empty'));return}const ns='http://www.w3.org/2000/svg',W=660,H=270,L=76,R=20,T=20,B=38;const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('class','chartsvg');svg.setAttribute('role','img');svg.setAttribute('aria-label',time?'Option premium history':'Cumulative realized profit and loss');host.append(svg);function node(tag,attrs,label){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(label!=null)n.textContent=label;svg.append(n);return n}const ys=[...points.map(p=>p.y),...levels.map(p=>p.y)],lo=Math.min(...ys),hi=Math.max(...ys),pad=Math.max((hi-lo)*.12,1),min=lo-pad,max=hi+pad;const x0=points[0].x,x1=points.at(-1).x;const X=x=>L+(x-x0)/(x1-x0||1)*(W-L-R),Y=y=>T+(max-y)/(max-min)*(H-T-B);for(let i=0;i<=4;i++){let v=min+(max-min)*i/4,y=Y(v);node('line',{x1:L,x2:W-R,y1:y,y2:y,stroke:'#e2e8f1'});node('text',{x:L-8,y:y+4,'text-anchor':'end',fill:'#5a6a80','font-size':11},money(v))}for(let i=0;i<=(x0===x1?0:4);i++){let x=x0+(x1-x0)*i/4;node('text',{x:X(x),y:H-12,'text-anchor':i===0?'start':i===4?'end':'middle',fill:'#5a6a80','font-size':11},time?new Date(x).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):String(Math.round(x)))}for(const l of levels){node('line',{x1:L,x2:W-R,y1:Y(l.y),y2:Y(l.y),stroke:l.color,'stroke-dasharray':'6 4'});node('text',{x:W-R-4,y:Y(l.y)-5,'text-anchor':'end',fill:l.color,'font-size':11},l.name+' '+money(l.y))}const color=time?'#2354d9':points.at(-1).y>=0?'#0a8a5f':'#cf2c46';node('polyline',{points:points.map(p=>`${X(p.x)},${Y(p.y)}`).join(' '),fill:'none',stroke:color,'stroke-width':2.5,'stroke-linejoin':'round'});const last=points.at(-1);node('circle',{cx:X(last.x),cy:Y(last.y),r:4,fill:color});const cursor=node('line',{x1:L,x2:L,y1:T,y2:H-B,stroke:'#5a6a80','stroke-dasharray':'3 3',visibility:'hidden'});const tooltip=node('text',{x:L+6,y:12,fill:'#0e1a2c','font-size':12});svg.addEventListener('pointermove',e=>{const r=svg.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width;const p=points.reduce((a,b)=>Math.abs(X(b.x)-x)<Math.abs(X(a.x)-x)?b:a);cursor.setAttribute('x1',X(p.x));cursor.setAttribute('x2',X(p.x));cursor.setAttribute('visibility','visible');tooltip.textContent=(time?new Date(p.x).toLocaleTimeString('en-IN'):'Trade '+p.x)+' · ₹'+money(p.y)});svg.addEventListener('pointerleave',()=>{cursor.setAttribute('visibility','hidden');tooltip.textContent=''})}
+function drawCharts(){if(!state)return;const key=$('chartInstrument').value,c=state.contracts?.[key],h=historyByKey.get(key),points=(h?.points||[]).filter(p=>p.x>=Date.now()-Number($('chartRange').value)*5000);$('chartContract').textContent=c?.tradingSymbol||key;const trades=state.trades||[],t=trades.slice().reverse().find(t=>t.instrument===key&&['OPEN','PENDING'].includes(t.status)&&t.contract?.instrumentKey&&t.contract.instrumentKey===c?.instrumentKey);const levels=t?[{name:'Entry',y:t.entry,color:'#0e1a2c'},{name:'Stop',y:t.stop,color:'#cf2c46'},{name:'Target',y:t.target,color:'#0a8a5f'}]:[];$('levelNote').textContent=t?`${t.status} trade · ${t.quantity} units`:'No matching pending or open trade; levels appear when a candidate is created.';plot('premiumChart',points,levels,true);const closed=trades.filter(t=>t.status==='CLOSED'&&Number.isFinite(Number(t.pnl)));let total=0;const pnl=[{x:0,y:0},...closed.map((t,i)=>({x:i+1,y:total+=Number(t.pnl)}))];$('chartPnl').textContent='₹'+money(total);$('chartPnl').className=tone(total);$('pnlStats').textContent=closed.length?`${closed.length} closed · ${closed.filter(t=>t.pnl>0).length} profitable · ${closed.filter(t=>t.pnl<0).length} losing`:'No closed trades yet.';plot('pnlChart',closed.length?pnl:[],[{name:'Break-even',y:0,color:'#5a6a80'}])}
+$('chartInstrument').addEventListener('change',drawCharts);$('chartRange').addEventListener('change',drawCharts);
+
+function renderRisk(){const b=state?.affordability?.[$('instrument').value];if(!b){$('riskPreview').textContent='Add a contract to your watchlist first (Find a contract, above).';$('createCandidate').disabled=true;return;}$('riskPreview').textContent=`${b.eligibleLots} eligible lots · ${b.quantity} units | Required risk per lot ₹${money(b.riskPerLot)} | Available risk ₹${money(b.availableRisk)} | Capital per lot ₹${money(b.capitalPerLot)} | Conservative max premium ₹${money(b.maximumPremium)} | ${b.affordable?'Affordable by sizing rules':'Not affordable'}`;$('createCandidate').disabled=!b.affordable||busy;}
+$('instrument').addEventListener('change',renderRisk);
+function renderRows(){if(!state)return;const expanded=new Set([...$('rows').querySelectorAll('details[open]')].map(n=>n.dataset.id));const q=$('search').value.toLowerCase(),f=$('filter').value,all=state.trades||[],list=all.filter(t=>(!f||t.status===f)&&[t.contract?.tradingSymbol,t.instrument,t.contract?.expiryDate,t.contract?.strikePrice].join(' ').toLowerCase().includes(q)).slice().reverse();$('tradeCount').textContent=`${list.length} of ${all.length} trades · Newest first`;page=Math.min(page,Math.max(0,Math.ceil(list.length/25)-1));$('pageInfo').textContent=`Page ${page+1} of ${Math.max(1,Math.ceil(list.length/25))}`;$('rows').replaceChildren();for(const t of list.slice(page*25,page*25+25)){let tr=$('rows').insertRow(),c=t.contract,cell=tr.insertCell();cell.append(el('strong',c?.tradingSymbol||t.instrument),el('small',c?.expiryDate||'Legacy / expiry unavailable'));tr.insertCell().textContent=c?.strikePrice??'—';cell=tr.insertCell();cell.append(el('span',t.status,'pill status-'+t.status));if(t.status==='PENDING'&&t.created){let n=el('div','','countdown');n.dataset.created=t.created;cell.append(n)}for(const [i,v] of [t.entry,t.stop,t.target].entries()){const k=tr.insertCell();k.textContent=money(v);if(i===2){const m=/Target 1 ([0-9.]+).*?Target 2 ([0-9.]+)/.exec(t.reason||'');if(m){const s=el('small','Underlying: T1 '+Number(m[1]).toLocaleString('en-IN')+' · T2 '+Number(m[2]).toLocaleString('en-IN'));s.style.display='block';k.append(s)}}}cell=tr.insertCell();cell.append(el('strong',t.quantity),el('small',c?.lotSize?`${t.quantity/c.lotSize} lots × ${c.lotSize}`:'Lot unavailable'));cell=tr.insertCell();cell.append(el('strong',money(t.pnl),tone(t.pnl)));cell=tr.insertCell();for(const a of t.status==='PENDING'?(window.liveReady&&/^NSE_(FO|EQ)\|/.test(String(t.instrument))?['approve','reject']:['reject']):t.status==='OPEN'?['close']:[]){let b=el('button',a[0].toUpperCase()+a.slice(1),a);b.disabled=busy;b.onclick=()=>{if(a!=='approve'||confirm('Submit a REAL Upstox BUY order?'))post('/'+encodeURIComponent(t.id)+'/'+a)};if(a==='approve')b.dataset.approve='true';cell.append(b)}if(t.rejectionReason)cell.append(el('small',t.rejectionReason,'red'));if(t.analysis||t.reason){let d=el('details');d.dataset.id=t.id;d.open=expanded.has(t.id);d.append(el('summary',t.analysis?'AI analysis':'Trade rationale'),el('div',[t.reason,t.analysis].filter(Boolean).join('\n\n'),'analysis'));cell.append(d)}}if(!list.length){let c=$('rows').insertRow().insertCell();c.colSpan=9;c.className='empty';c.textContent=all.length?'No trades match your filters.':'No recommendations yet. Start the agent, or create one in Contracts.'}countdown()}
+function countdown(){for(const n of document.querySelectorAll('[data-created]')){let created=Date.parse(n.dataset.created);if(!Number.isFinite(created))continue;let left=Math.max(0,Math.min(60,Math.ceil((created+60000-Date.now()-clockOffset)/1000)));n.textContent=left?`Approve within ${left}s`:'Approval expired';let b=(n.closest('tr')||n.closest('[data-ticket]'))?.querySelector('[data-approve]');if(b)b.disabled=busy||left===0}}
+
+let diagData=[],diagPageIndex=0;
+function renderDiagnostics(){
+ const q=$('diagSearch').value.trim().toUpperCase(),side=$('diagSide').value,status=$('diagStatus').value,key=$('diagSort').value,dir=$('diagDirection').value==='asc'?1:-1,size=Number($('diagSize').value);
+ const rows=diagData.filter(d=>String(d.instrument).toUpperCase().includes(q)&&(!side||d.side===side)&&(!status||d.reason===status||(status==='Audit BLOCK'&&String(d.reason).startsWith('Audit BLOCK'))));
+ rows.sort((a,b)=>{let x=a[key],y=b[key];if(x==null||y==null)return x==null?(y==null?0:1):-1;return dir*(typeof x==='string'?x.localeCompare(y):Number(x)-Number(y))||String(a.instrument).localeCompare(String(b.instrument));});
+ const pages=Math.max(1,Math.ceil(rows.length/size));diagPageIndex=Math.min(diagPageIndex,pages-1);
+ const body=$('diagRows');body.replaceChildren();
+ const fmt=v=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toFixed(2);
+ const cell=(tr,v,cls)=>{let td=document.createElement('td');td.textContent=v;if(cls)td.className=cls;tr.append(td);return td;};
+ for(const d of rows.slice(diagPageIndex*size,(diagPageIndex+1)*size)){
+  const tr=document.createElement('tr');cell(tr,d.instrument);cell(tr,'₹'+fmt(d.premium));cell(tr,fmt(d.ltp));cell(tr,d.volume??'—');cell(tr,d.oi??'—');
+  const n=Math.min(21,Math.max(0,Number(d.samples)||0)),w=cell(tr,n+'/21');const bar=document.createElement('div');bar.className='diag-progress';const fill=document.createElement('span');fill.style.width=(n/21*100)+'%';bar.append(fill);w.append(bar);
+  for(const k of ['ema9','ema20','rsi','score'])cell(tr,fmt(d[k]));
+  cell(tr,d.riskPerLot==null?'—':'₹'+fmt(d.riskPerLot),d.affordable===false?'red':'');cell(tr,d.availableRisk==null?'—':'₹'+fmt(d.availableRisk));cell(tr,d.eligibleLots??'—',d.affordable===true?'green':d.affordable===false?'red':'');
+  cell(tr,d.reason,d.reason==='Eligible'?'green':String(d.reason).startsWith('Audit')?'red':d.reason==='Warming up'||d.reason==='120s cooldown'?'amber':'red');body.append(tr);
+ }
+ if(!rows.length){let tr=document.createElement('tr');let td=cell(tr,'No matching contracts. Start the agent or adjust filters.','empty');td.colSpan=14;body.append(tr);}
+ $('diagCount').textContent=`${rows.length} matching / ${diagData.length} monitored`;$('diagPage').textContent=`Page ${diagPageIndex+1} of ${pages}`;$('diagPrev').disabled=diagPageIndex===0;$('diagNext').disabled=diagPageIndex>=pages-1;
+}
+for(const id of ['diagSearch','diagSide','diagStatus','diagSort','diagDirection','diagSize'])$(id).addEventListener(id==='diagSearch'?'input':'change',()=>{diagPageIndex=0;renderDiagnostics();});
+$('diagPrev').addEventListener('click',()=>{diagPageIndex=Math.max(0,diagPageIndex-1);renderDiagnostics();});$('diagNext').addEventListener('click',()=>{diagPageIndex++;renderDiagnostics();});
+renderDiagnostics();
+let authReady=false, authChecked=0, feedRequested=false;
+async function checkAuth(){
+ if(Date.now()-authChecked<30000)return;
+ authChecked=Date.now();
+ try{const a=await request('/api/v1/auth/upstox/status');authReady=a.authenticated===true;
+ $('authState').textContent=authReady?'Authenticated · token validated':(['TOKEN_MISSING','INVALID_OR_EXPIRED'].includes(a.validationStatus)?'Login required — use Login with Upstox':'Authentication unavailable: '+a.validationStatus);
+ $('expiryState').textContent='Token expiry (token claim, if available): '+(a.expiryHint&&a.expiryHint!=='Unknown'?new Date(a.expiryHint).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Not supplied');
+ if(!authReady)feedRequested=false;
+ if(authReady&&!feedRequested){feedRequested=true;await request('/api/v1/autonomy/prepare','POST');}
+ }catch(e){authReady=false;feedRequested=false;$('authState').textContent='Authentication check failed; retrying';}
+}
+async function prepareMarket(){feedRequested=false;authChecked=0;await update();}
+async function update(){if(loading)return;loading=true;try{await checkAuth();let s=await request(base);if(s.serverTime)clockOffset=Date.parse(s.serverTime)-Date.now();render(s);$('connection').textContent='Connected';$('connection').className='pill green';$('updated').textContent='Updated '+new Date().toLocaleTimeString('en-IN');let a=await request('/api/v1/autonomy');{const cb=$('autoStart');if(cb&&!cb.dataset.busy)cb.checked=a.autoStart!==false;}$('agentStatus').textContent=a.running?'Running':'Stopped';$('agentStatus').className='pill '+(a.running?'green':'muted');$('note').textContent=a.note||'';let u=a.universe||{};$('connection').textContent=u.connected?'Live feed connected':'Live feed disconnected';$('connection').className='pill '+(u.connected?'green':'red');$('updated').textContent=(u.regularSession?'Regular session window':'Outside regular session')+' · '+new Date().toLocaleTimeString('en-IN');$('universeProgress').textContent=`Automatic NSE scan: ${u.underlyings||0} underlyings | ${u.samples||0} samples | ${u.warmedUnderlyings||0} warmed. ${u.optionsWatched!=null?`Watching ${u.optionsWatched} option contracts; next rotation in ${u.nextRotationInSeconds}s (every ${u.rotationEverySeconds}s, faster when the market moves). `:''}${u.liveNote||''}`;$('liveRanks').textContent=(u.liveRanks||[]).map(r=>`${r.symbol} ${r.strike} ${r.type} ${r.expiry} | ask ₹${r.ask} | score ${r.score.toFixed(1)}`).join('\n')||'No fresh qualifying live research signals';$('autoRanks').textContent=(a.rankings||[]).map(r=>`${r.instrument} | live ask ₹${r.premium} | score ${r.score.toFixed(1)} | ${r.lots} lots`).join('\n');$('warmupStats').textContent=`Option warmup: ${(a.diagnostics||[]).filter(d=>d.samples>=21).length}/${(a.diagnostics||[]).length} | Underlying warmup: ${u.warmedUnderlyings||0}`;diagData=a.diagnostics||[];renderDiagnostics();$('explanation').textContent=a.explanation||'No analysis yet.';$('lastScan').textContent='Last scan: '+(a.lastScan==='Never'?'Never':new Date(a.lastScan).toLocaleString('en-IN'));$('feedState').textContent=u.connected?'Connected':'Disconnected / retrying — '+(u.liveNote||'');$('sessionState').textContent=u.regularSession?'Regular session window':'Outside regular session';$('dataState').textContent=!u.regularSession?'Closed — last prices stale':u.freshQuotes?`${u.freshQuotes} fresh instruments`:'Awaiting fresh quotes';$('tradeState').textContent=!a.running?'Stopped':!u.regularSession?'Waiting for market':!u.connected?'Reconnecting':!u.freshQuotes?'Waiting for quotes':'Running';const startReason=busy?'Request in progress':a.running?'Agent already started':!authReady?'Login with Upstox required':!u.connected?'Connect market feed first':'';$('start').disabled=!!startReason;$('start').title=startReason||(!u.regularSession?'Start and wait for market opening':'Start live scanner');$('startReason').textContent=startReason||(!u.regularSession?'Ready to start in waiting mode. Recommendations remain paused.':'Ready to start');$('stop').disabled=busy||!a.running;$('scan').disabled=busy||!a.running;window.afterUpdate?.(s,a,authReady)}catch(e){$('start').disabled=true;$('connection').textContent='Refresh failed';$('connection').className='pill red';$('error').textContent=e.message}finally{loading=false}}
+async function action(url){if(busy)return;busy=true;$('error').textContent='';document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await request(url,'POST');if(/\/(approve|close)$/.test(url))window.refreshBrokerAccount?.()}catch(e){$('error').textContent=e.message}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);$('start').disabled=true;await update();countdown()}}function post(path){return action(base+path)}function agent(a){if(a==='stop'){feedRequested=true;}return action('/api/v1/autonomy/'+a)}$('search').addEventListener('input',renderRows);$('filter').addEventListener('change',renderRows);update();setInterval(()=>{if(!busy)update()},1000);setInterval(countdown,1000);
+
+async function aiStatus(){try{const a=await request('/api/v1/ai/status');$('aiProviders').textContent=`Trade analysis: ${a.analysisProvider} (${a.ollamaModel}) · Research: ${a.researchProvider} · OpenAI ${a.openaiQuotaExhausted?'credits exhausted':a.openaiKeyConfigured?'key configured (not verified)':'key missing'}`;}catch(e){$('aiProviders').textContent='AI configuration unavailable';}}
+let researchBusy=false;async function runResearch(task,button){if(researchBusy)return;researchBusy=true;button.disabled=true;$('researchResult').textContent='Research in progress…';try{const r=await request('/api/v1/ai/research?task='+encodeURIComponent(task),'POST');$('researchResult').textContent=r.scope+'\n\n'+r.analysis;}catch(e){$('researchResult').textContent=e.message;}finally{researchBusy=false;button.disabled=false;aiStatus();}}
+aiStatus();
+
+let universe=[],chain=[],snapshot=new Map();const nse='/api/v1/nse-options',pu='/api/v1/paper-universe';
+function params(o){return new URLSearchParams(o).toString()}
+function universeError(e){$('universeNote').textContent=e.message}
+async function loadUniverse(){try{let r=await request(nse+'/underlyings');universe=r.underlyings;$('universeNote').textContent=`${r.contractCount} contracts · ${universe.length} underlyings`;filterSymbols();await loadExpiries()}catch(e){universeError(e)}}
+function filterSymbols(){let q=$('symbolSearch').value.toLowerCase(),old=$('underlyingSelect').value;$('underlyingSelect').replaceChildren(...universe.filter(x=>x.symbol.toLowerCase().includes(q)).map(x=>new Option(x.symbol,x.key)));if([...$('underlyingSelect').options].some(o=>o.value===old))$('underlyingSelect').value=old;}
+async function loadExpiries(){try{let u=$('underlyingSelect').value;if(!u)return;let r=await request(nse+'/expiries?'+params({underlying:u}));$('expirySelect').replaceChildren(...r.map(x=>new Option(x,x)));await loadContracts()}catch(e){universeError(e)}}
+let contractRequest=0,snapshotRequest=0;
+const selectionKey=()=>params({underlying:$('underlyingSelect').value,expiry:$('expirySelect').value});
+async function loadContracts(){const id=++contractRequest,key=selectionKey();++snapshotRequest;snapshot.clear();chain=[];filterContracts();try{const rows=await request(pu+'/contracts?'+key);if(id!==contractRequest||key!==selectionKey())return;chain=rows;filterContracts();await liveSnapshot()}catch(e){if(id===contractRequest&&key===selectionKey())universeError(e)}}
+function filterContracts(){let q=$('strikeSearch').value,side=$('sideSelect').value,rows=chain.filter(c=>String(c.strike).includes(q)&&(!side||c.type===side));const old=$('contractSelect').value;$('contractSelect').replaceChildren(...rows.map(c=>new Option(`${c.symbol} ${c.strike} ${c.type} · lot ${c.lotSize}`,c.key)));if(rows.some(c=>c.key===old))$('contractSelect').value=old;$('chainRows').replaceChildren();for(const c of rows){let tr=$('chainRows').insertRow(),v=snapshot.get(c.key);for(const x of [c.strike,c.type,c.lotSize,v?.ltp??'—',v?.volume??'—',v?.openInterest??'—'])tr.insertCell().textContent=x}}
+async function addSelected(){try{let key=$('contractSelect').value;if(!key)return;render(await request(pu+'/select?'+params({key}),'POST'));$('instrument').value=key;renderRisk()}catch(e){universeError(e)}}
+async function loadWatch(){try{if(!$('centerStrike').value)throw Error('Enter a center strike');render(await request(pu+'/watch?'+params({underlying:$('underlyingSelect').value,expiry:$('expirySelect').value,center:$('centerStrike').value}),'POST'))}catch(e){universeError(e)}}
+async function loadHistory(){try{const instrument=$('contractSelect').value;if(!instrument)throw Error('Select a contract first');const f=$('historyFrom').value,t=$('historyTo').value;if(!f||!t||f>t||t>indiaToday||Date.parse(t)-Date.parse(f)>30*86400000)throw Error('Choose a valid historical date range of up to 30 days');const r=await request('/api/v1/history?'+params({instrument,from:$('historyFrom').value,to:$('historyTo').value}));const rows=r.data?.candles||[];$('historyResult').textContent=rows.length+' historical candles (time, open, high, low, close, volume, OI)\n'+rows.map(x=>x.join(' | ')).join('\n');}catch(e){$('historyResult').textContent=e.message;}}
+async function liveSnapshot(){if(!$('underlyingSelect').value||!$('expirySelect').value)return;const id=++snapshotRequest,key=selectionKey();$('snapshotNote').textContent='Fetching Upstox snapshot…';try{const r=await request(nse+'/chain?'+key);if(id!==snapshotRequest||key!==selectionKey())return;snapshot=new Map(r.rows.filter(x=>x.contract?.key&&x.quote).map(x=>[x.contract.key,x.quote]));const count=chain.filter(c=>snapshot.get(c.key)?.ltp!=null).length;$('snapshotNote').textContent=`${r.mode||'Upstox snapshot'} · ${r.retrievedAt||'Retrieval time unavailable'} · ${count}/${chain.length} contracts with LTP`;filterContracts()}catch(e){if(id===snapshotRequest&&key===selectionKey()){$('snapshotNote').textContent='Snapshot unavailable: '+e.message;snapshot.clear();filterContracts()}}}
+$('symbolSearch').oninput=()=>{filterSymbols();loadExpiries()};$('underlyingSelect').onchange=loadExpiries;$('expirySelect').onchange=loadContracts;$('strikeSearch').oninput=filterContracts;$('sideSelect').onchange=filterContracts;
+</script>
+<script>
+(()=>{const root=document.getElementById('brokerAccount');let loading=false;let refreshQueued=false;function showFunds(result){const equity=result.status==='fulfilled'&&result.value.status==='success'?result.value.data?.equity:null;const valid=v=>typeof v==='number'&&Number.isFinite(v);for(const [id,v] of [['availableFunds',equity?.available_margin],['usedFunds',equity?.used_margin]]){const n=document.getElementById(id);n.textContent=valid(v)?'₹'+money(v):'Unavailable';n.className='metric '+(valid(v)?(id==='availableFunds'&&v>0?'green':''):'muted');}document.getElementById('fundsUpdated').textContent=valid(equity?.available_margin)?'Upstox equity · refreshed '+new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Funds unavailable — check Upstox login or broker API';}function table(title,rows,fields){const h=document.createElement('h3');h.textContent=title;root.append(h);if(!rows.length){const p=document.createElement('p');p.textContent='No records';root.append(p);return;}const t=document.createElement('table');const head=t.insertRow();for(const f of fields){const th=document.createElement('th');th.textContent=f;head.append(th);}for(const row of rows){const tr=t.insertRow();for(const f of fields)tr.insertCell().textContent=row[f]??'—';}root.append(t);}
+async function refresh(){if(loading){refreshQueued=true;return;}loading=true;try{const get=async path=>{const r=await fetch('/api/v1/broker/'+path,{cache:'no-store',signal:AbortSignal.timeout(10000)});const body=await r.json();if(!r.ok)throw Error(path+': '+(body.message||'HTTP '+r.status));return body;};const results=await Promise.allSettled(['funds','positions','orders','stream'].map(path=>get(path).then(value=>{if(path==='funds')showFunds({status:'fulfilled',value});return value;},reason=>{if(path==='funds')showFunds({status:'rejected',reason});throw reason;})));const [funds,positions,orders,stream]=results.map(x=>x.status==='fulfilled'?x.value:{});root.replaceChildren();results.forEach((x,i)=>{if(x.status==='rejected'){const p=document.createElement('p');p.className='amber';p.textContent=['Funds','Positions','Orders','Stream'][i]+': '+x.reason.message;root.append(p);}});document.getElementById('brokerStream').textContent=results[3].status==='fulfilled'?'Order stream: '+stream.note+' · Last update: '+stream.lastUpdate+' · Unique orders: '+stream.updates:'Order stream unavailable';if(results[0].status==='fulfilled')table('Funds',Object.entries(funds.data||{}).map(([segment,v])=>({segment,...v})),['segment','available_margin','used_margin']);if(results[1].status==='fulfilled')table('Positions',positions.data||[],['trading_symbol','quantity','average_price','last_price','realised','unrealised','pnl']);if(results[2].status==='fulfilled')table('Orders',orders.data||[],['order_id','trading_symbol','transaction_type','quantity','filled_quantity','average_price','status']);}catch(e){root.textContent='Broker data unavailable: '+e.message;document.getElementById('brokerStream').textContent='Order stream status unavailable';}finally{loading=false;if(refreshQueued){refreshQueued=false;refresh();}}}
+document.getElementById('brokerRefresh').onclick=refresh;window.refreshBrokerAccount=refresh;refresh();setInterval(refresh,15000);})();
+</script>
+<script>async function refreshProtection(){try{const r=await fetch("/api/v1/broker/protection",{cache:"no-store"});if(!r.ok)throw Error(r.status);const data=await r.json(),state=data.protection||{},root=document.getElementById('protectionState');root.replaceChildren();const grid=document.createElement('div');grid.className='grid';for(const [label,value] of Object.entries({Status:state.status,Instrument:state.instrument,Quantity:state.quantity,'Sandbox fill':state.fillPrice,'Stop loss':state.stop,Target:state.target,Detail:state.detail})){const box=document.createElement('div');box.className='panel';const caption=document.createElement('small');caption.textContent=label;const p=document.createElement('p');p.textContent=value??'—';box.append(caption,p);grid.append(box);}root.append(grid)}catch(e){document.getElementById("protectionState").textContent="Protection status unavailable"}}refreshProtection();setInterval(refreshProtection,3000);</script>
+<script>
+let protectionBusy=false;async function protectAction(action){if(protectionBusy)return;const out=document.getElementById('protectError');const payload={instrument:document.getElementById('protectKey').value.trim(),quantity:Number(document.getElementById('protectQty').value),fillPrice:Number(document.getElementById('protectFill').value),confirmation:'SANDBOX ONLY'};if(action==='arm'&&(!/^NSE_FO\|[0-9]+$/.test(payload.instrument)||!Number.isInteger(payload.quantity)||payload.quantity<=0||!(payload.fillPrice>0))){out.textContent='Enter a valid instrument, quantity and sandbox fill';return;}if(!confirm(action+' sandbox protection only?'))return;protectionBusy=true;try{const r=await fetch('/api/v1/broker/protection/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!r.ok)throw Error('Request rejected (HTTP '+r.status+')');out.textContent='Sandbox request accepted';await refreshProtection();}catch(e){out.textContent=e.message;}finally{protectionBusy=false;}}
+async function warmupProgress(){try{const r=await fetch('/api/v1/history/warmup');if(!r.ok)throw Error();const w=await r.json();document.getElementById('candleProgress').textContent=`Historical warmup: ${w.ready} ready / ${w.cached} cached · ${w.pending} queued or loading · ${w.retrying} retrying`;}catch(e){document.getElementById('candleProgress').textContent='Warmup status unavailable';}}warmupProgress();setInterval(warmupProgress,5000);
+const indiaToday=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const hf=document.getElementById('historyFrom'),ht=document.getElementById('historyTo');hf.max=ht.max=indiaToday;ht.value=indiaToday;hf.value=new Date(Date.parse(indiaToday)-7*86400000).toISOString().slice(0,10);
+</script>
+<script>
+(()=>{let busy=false;async function recover(){if(busy)return;busy=true;const status=document.getElementById('recoveryStatus'),root=document.getElementById('recoveryRows');try{const r=await fetch('/api/v1/broker/recovery',{cache:'no-store'});if(!r.ok)throw Error();const d=await r.json();status.textContent=d.status+' · '+d.checkedAt+'';root.replaceChildren();for(const [label,rows] of [['Open positions',d.openPositions],['Unresolved orders',d.unresolvedOrders]]){const h=document.createElement('h3');h.textContent=label;root.append(h);if(!Array.isArray(rows)){root.append(document.createTextNode('Unavailable'));continue;}const t=document.createElement('table');for(const row of rows){const tr=t.insertRow();for(const v of [row.trading_symbol??row.instrument_token,row.quantity,row.filled_quantity,row.status,row.order_id])tr.insertCell().textContent=v??'—';}root.append(t);if(!rows.length)root.append(document.createTextNode('None reported'));}const p=document.createElement('p');p.textContent=d.message??'Authentication required';root.append(p);}catch(e){status.textContent='Recovery unavailable';root.replaceChildren();}finally{busy=false;}}document.getElementById('recoveryRefresh').onclick=recover;recover();setInterval(recover,30000);})();</script>
+<script>(()=>{async function refreshLedger(){try{const r=await fetch('/api/v1/broker/execution',{cache:'no-store'});if(!r.ok)throw Error();const d=await r.json();window.liveReady=d.enabled===true&&d.reconciled===true;document.getElementById('liveBrokerStats').textContent=`Broker P&L: ${d.pnlAvailable?'₹'+money(d.brokerPnl):'Unavailable'} | BUY attempts: ${d.dailyBrokerAttempts??'—'} / ${d.dailyTradeLimit??'—'} | Emergency halt: ${d.emergencyHalt?'YES':'No'}`;const keys=d.protectedKeys||[];document.getElementById('liveProtection').textContent=!d.reconciled?'Protection unknown: reconciliation failed':!keys.length?'No ledger exposure or outstanding orders':keys.map(k=>{const os=d.orders.filter(o=>o.instrument===k),net=os.reduce((a,o)=>a+(o.side==='BUY'?1:-1)*o.filled,0),sl=os.filter(o=>o.side==='SELL'&&o.kind==='SL'&&o.status==='trigger pending').reduce((a,o)=>a+o.quantity-o.filled,0);return `${k}: net ${net}, trigger-pending SL qty ${sl}, uncovered ${Math.max(0,net-sl)} (ledger only)`}).join(' | ');document.getElementById('ledgerNote').textContent=(d.enabled?'Configured live':'Live disabled')+' | '+d.note;const root=document.getElementById('ledgerRows');root.replaceChildren();for(const o of d.orders){const tr=document.createElement('tr');for(const v of [o.instrument,o.side,o.brokerId,o.status,o.filled,Math.max(0,o.quantity-o.filled),o.average]){const td=document.createElement('td');td.textContent=v;tr.append(td)}root.append(tr)}}catch(e){window.liveReady=false;document.getElementById('ledgerNote').textContent='Ledger unavailable';document.getElementById('liveProtection').textContent='Protection unknown';document.getElementById('liveBrokerStats').textContent='Broker statistics unavailable'}}refreshLedger();setInterval(refreshLedger,5000)})();</script>
+<script>(()=>{const $$=id=>document.getElementById(id);let liveBusy=false;
+function show(d){const on=d.liveSwitch===true,ready=d.enabled===true&&d.reconciled===true;
+ const chip=$$('chipLive');chip.textContent='Live orders: '+(on?'On':'Off');chip.className='chip '+(on?(ready?'ok':'wait'):'');
+ $$('liveState').textContent=on?(ready?'On: Approve sends real orders':d.emergencyHalt?'On, but blocked by the emergency halt':'On, waiting for the Upstox ledger to reconcile'):'Off: recommendations only';
+ $$('liveOff').hidden=!on;if(on)$$('liveConfirm').hidden=true;$$('liveOn').hidden=on||!$$('liveConfirm').hidden;
+ const when=d.liveChangedAt?new Date(d.liveChangedAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}):'';
+ $$('liveNote').textContent=(d.liveChangedBy==='dashboard'&&when?`Changed from the dashboard at ${when} IST. `:'Set by your environment settings at startup. ')+`After a restart live orders will be ${d.liveDefaultOnRestart?'on':'off'}. Turning them off never cancels the stop-loss or exits of an open position.`;}
+async function load(){try{const r=await fetch('/api/v1/broker/execution',{cache:'no-store'});if(r.ok)show(await r.json())}catch(e){}}
+async function set(on){if(liveBusy)return;liveBusy=true;try{const q=on?`on=true&confirm=${encodeURIComponent($$('liveWord').value.trim())}&eligible=${$$('liveEligible').checked}`:'on=false';
+ const r=await fetch('/api/v1/broker/execution/live?'+q,{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||d.detail||('HTTP '+r.status));
+ show(d);window.liveReady=d.enabled===true&&d.reconciled===true;$$('liveWord').value='';$$('liveEligible').checked=false;
+ $$('liveNote').textContent=(on?'Live orders are on.':'Live orders are off. Nothing new will be ordered.')+' '+$$('liveNote').textContent;}
+ catch(e){$$('liveNote').textContent='Could not change live orders: '+e.message}finally{liveBusy=false;check()}}
+function check(){$$('liveConfirmBtn').disabled=liveBusy||!($$('liveEligible').checked&&$$('liveWord').value.trim()==='LIVE')}
+$$('liveOn').onclick=()=>{$$('liveConfirm').hidden=false;$$('liveOn').hidden=true;$$('liveEligible').focus()};
+$$('liveCancel').onclick=()=>{$$('liveConfirm').hidden=true;$$('liveOn').hidden=false;$$('liveWord').value='';$$('liveEligible').checked=false;check()};
+$$('liveEligible').onchange=check;$$('liveWord').oninput=check;
+$$('liveConfirmBtn').onclick=()=>set(true);$$('liveOff').onclick=()=>set(false);
+$$('chipLive').onclick=()=>{$$('tab-broker').click();$$('livePanel').scrollIntoView({behavior:'smooth',block:'center'})};
+load();setInterval(load,5000);})();</script>
+<script>/* Strategy finder panel */
+(()=>{const $$=id=>document.getElementById(id);let busy=false,sig='';
+const f=(v,d=2)=>v==null||!isFinite(v)?'—':Number(v).toFixed(d);
+const r=v=>v==null||!isFinite(v)?'—':(v>0?'+':'')+Number(v).toFixed(2)+'R';
+function stats(x){return x?`${x.trades} trades · ${f(x.winRatePct,0)}% won · ${r(x.avgR)} per trade · PF ${f(x.profitFactor)}`:'—'}
+function render(d){const p=d.progress||{},rules=d.rules||{};
+ $$('finderState').textContent=p.state==='RUNNING'?'Running: '+p.message:p.state==='DONE'?'Last run '+(p.finished?new Date(p.finished).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''):p.state==='FAILED'?'Failed: '+p.message:'Not run yet';
+ $$('finderRun').disabled=busy||p.state==='RUNNING';$$('finderRun').textContent=p.state==='RUNNING'?'Searching…':'Find the best strategy';
+ $$('finderNote').textContent=`${d.variants} variants per index over ${rules.months} months. Approval needs: training ${rules.minTrainTrades}+ trades, positive per trade, profit factor ${rules.minTrainProfitFactor}+; unseen months ${rules.minUnseenTrades}+ trades, positive per trade, profit factor ${rules.minUnseenProfitFactor}+; newest month alone positive with ${rules.minLastMonthTrades}+ trades. Tested: ${(d.universe||[]).join(', ')}. Past results do not guarantee future ones.`;
+ const k=JSON.stringify((d.outcomes||[]).map(o=>[o.key,o.ranAt,o.approvedId]));if(k===sig)return;sig=k;
+ const tb=$$('finderRows');tb.replaceChildren();
+ for(const o of d.outcomes||[]){const tr=tb.insertRow(),ok=!!o.approvedId;
+  const pill=document.createElement('span');pill.className='verdict '+(ok?'PASS':'BLOCK');pill.textContent=ok?'Approved':'Nothing approved';
+  const rule=document.createElement('div');rule.textContent=ok?o.approvedLabel:o.verdict;
+  if(o.top&&o.top.length){const det=document.createElement('details'),sm=document.createElement('summary');sm.textContent='Best '+o.top.length+' on training';det.append(sm);
+   for(const t of o.top){const li=document.createElement('div');li.className='muted';li.textContent=`${t.label}: training ${r(t.train?.avgR)} (${t.train?.trades}), unseen ${r(t.unseen?.avgR)} (${t.unseen?.trades})`;det.append(li)}rule.append(det)}
+  const span=(a,b)=>`${a||'?'} to ${b||'?'}`;
+  [o.symbol,pill,rule,(ok?stats(o.approvedTrain):'—')+'\n'+span(o.from,o.cutoff),(ok?stats(o.approvedUnseen):'—')+'\n'+span(o.cutoff,o.to)].forEach((v,i)=>{const td=tr.insertCell();if(v instanceof Node)td.append(v);else{td.textContent=v;td.style.whiteSpace='pre-line'}})}
+ if(!(d.outcomes||[]).length){const c=tb.insertRow().insertCell();c.colSpan=5;c.className='empty';c.textContent='No results yet. Click "Find the best strategy" (needs Upstox login).'}}
+async function load(){try{const res=await fetch('/api/v1/strategy/finder',{cache:'no-store'});if(res.ok)render(await res.json())}catch(e){}}
+$$('finderRun').onclick=async()=>{busy=true;$$('finderRun').disabled=true;try{const res=await fetch('/api/v1/strategy/finder',{method:'POST'});const d=await res.json().catch(()=>({}));if(!res.ok)throw Error(d.message||('HTTP '+res.status));$$('finderState').textContent=d.started?'Started':'Already running'}catch(e){$$('finderState').textContent='Could not start: '+e.message}finally{busy=false;load()}};
+load();setInterval(load,4000);})();</script>
+<script>(()=>{const cb=document.getElementById('autoStart');if(!cb)return;cb.onchange=async()=>{cb.dataset.busy='1';try{const r=await fetch('/api/v1/autonomy/autostart?on='+cb.checked,{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();cb.checked=d.autoStart!==false;}catch(e){cb.checked=!cb.checked;document.getElementById('note').textContent='Could not change automatic start: '+e.message}finally{delete cb.dataset.busy}}})();</script>
+<script>/* AI trader panel */
+(()=>{const $$=id=>document.getElementById(id);let busy=false,sig='';
+const name={'AI took':'Judging rule signals (trades it took)','AI skipped':'Signals it skipped (for comparison)','AI idea':'Its own trade ideas','AI idea (too big)':'Own ideas too big for your risk limit (paper, 1 lot)'};
+const kind={JUDGE:'Judge',IDEA:'Own idea',MODE:'Mode',CONTEXT:'Context',PICKER:'Picker'};
+function render(d){
+ const m=d.mode||'OFF';
+ $$('aiState').textContent=!d.configured?'Off: set ANTHROPIC_API_KEY (Claude) or OPENAI_API_KEY and restart':m==='LIVE'?'Live: places orders when proven':m==='SHADOW'?'Shadow: no money, learning':'Off';
+ document.querySelectorAll('[data-ai]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.ai===m));b.disabled=busy||!d.configured&&b.dataset.ai!=='OFF'||d.local&&b.dataset.ai==='LIVE';b.style.outline=b.dataset.ai===m?'2px solid var(--accent,#5b8def)':''});
+ $$('aiNote').textContent=d.local?'Local Java agents · paper only · no LLM API calls · heuristic scores, not trained probabilities':`${d.provider||'AI'} · model ${d.model} · learns from its last 15 closed trades · ${d.callsToday} calls and ${d.tokensToday} tokens today · own ideas every ${d.ideaMinutes} min (09:30-14:30)`+(d.lastError?` · last error: ${d.lastError}`:'');
+ const k=JSON.stringify([d.readiness,(d.decisions||[]).slice(0,100)]);if(k===sig)return;sig=k;
+ const rb=$$('aiReady');rb.replaceChildren();
+ for(const r of d.readiness||[]){const tr=rb.insertRow();const pill=document.createElement('span');const cmp=r.part==='AI skipped'||r.part==='AI idea (too big)';pill.className='verdict '+(cmp?'WARN':r.ready?'PASS':'BLOCK');pill.textContent=cmp?'Comparison':r.ready?'Allowed':'Shadow only';pill.title=r.why;
+  [name[r.part]||r.part,r.closed,r.closed?r.winRatePct.toFixed(0)+'%':'—',r.closed?(r.avgR>0?'+':'')+r.avgR.toFixed(2)+'R':'—',r.closed?'₹'+Math.round(r.totalPnlInr).toLocaleString('en-IN'):'—',pill].forEach((v,i)=>{const td=tr.insertCell();if(v instanceof Node){td.append(v);const w=document.createElement('div');w.className='muted';w.textContent=r.why;td.append(w)}else td.textContent=v})}
+ for(const [id,grp,none] of [['aiLogIdx','indices','No index decisions yet. They appear when an index signal passes the audit, and every few minutes for its own ideas while the agent runs.'],['aiLogStk','stocks','No stock decisions yet. They appear when a stock signal passes the audit (stocks are scanned when the focus is Stocks).']]){
+  const lb=$$(id);lb.replaceChildren();const rows=(d.decisions||[]).filter(x=>(x.group||'indices')===grp).slice(0,10);
+  for(const x of rows){const tr=lb.insertRow();[new Date(x.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}),kind[x.kind]||x.kind,x.underlying,x.outcome,x.reason].forEach(v=>{tr.insertCell().textContent=v})}
+  if(!rows.length){const c=lb.insertRow().insertCell();c.colSpan=5;c.className='empty';c.textContent=none}}}
+async function load(){try{const r=await fetch('/api/v1/ai-trader',{cache:'no-store'});if(r.ok)render(await r.json())}catch(e){}}
+async function set(v,confirm=''){busy=true;try{const r=await fetch(`/api/v1/ai-trader/mode?value=${v}&confirm=${encodeURIComponent(confirm)}`,{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||d.detail||('HTTP '+r.status));$$('aiConfirm').hidden=true;$$('aiWord').value='';render(d)}catch(e){$$('aiState').textContent='Could not change: '+e.message}finally{busy=false;load()}}
+document.querySelectorAll('[data-ai]').forEach(b=>b.onclick=()=>{if(b.dataset.ai==='LIVE'){$$('aiConfirm').hidden=false;$$('aiWord').focus()}else set(b.dataset.ai)});
+$$('aiWord').oninput=()=>{$$('aiGo').disabled=$$('aiWord').value.trim()!=='LIVE'};
+$$('aiGo').onclick=()=>set('LIVE',$$('aiWord').value.trim());$$('aiCancel').onclick=()=>{$$('aiConfirm').hidden=true;$$('aiWord').value=''};
+$$('aiTest').onclick=async()=>{const b=$$('aiTest'),o=$$('aiTestResult');b.disabled=true;o.textContent='Testing… (one tiny request)';o.style.color='';
+ try{const r=await fetch('/api/v1/ai-trader/test',{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||('HTTP '+r.status));
+  o.textContent=(d.ok?'✓ ':'✗ ')+d.message+` · ${d.provider}, model ${d.model}`;o.style.color=d.ok?'var(--good,#3fb950)':'var(--bad,#f85149)';}
+ catch(e){o.textContent='✗ Could not run the test: '+e.message;o.style.color='var(--bad,#f85149)'}finally{b.disabled=false;load()}};
+load();setInterval(load,5000);})();</script>
+<script>/* Context agent panel */
+(()=>{const $$=id=>document.getElementById(id);let busy=false;
+const word={GO:'Go',CAUTION:'Caution',SKIP:'Skip'},lean={UP:'Up',DOWN:'Down',NEUTRAL:'Neutral'},cls={GO:'PASS',CAUTION:'WARN',SKIP:'BLOCK'};
+const hm=t=>new Date(t).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
+const rename={GO:'Go',CAUTION:'Caution',SKIP:'Skip'};
+function groups(tb,gs){tb.replaceChildren();for(const g of gs||[]){const tr=tb.insertRow();[rename[g.name]||g.name,g.count,g.count?g.winRatePct.toFixed(0)+'%':'—',g.count?(g.avgR>0?'+':'')+g.avgR.toFixed(2)+'R':'—'].forEach(v=>{tr.insertCell().textContent=v})}}
+function render(d){
+ $$('ctxOn').checked=!!d.on;$$('ctxOn').disabled=busy||!d.configured;
+ $$('ctxState').textContent=!d.configured?'Off: needs the AI key (see AI trader above)':!d.on?'Off':d.aiMode==='OFF'?'Waiting: the AI trader above is Off':'Shadow: labels only, nothing is blocked';
+ $$('ctxNote').textContent=`Updates every ${d.minutes} min from 09:20 to 14:30 while the agent runs · last run ${d.lastRun==='Never'?'never':hm(d.lastRun)}`+(d.lastError?` · last error: ${d.lastError}`:'');
+ const o=d.outcomes||{};$$('ctxReading').textContent=(o.reading||'')+(o.matched!=null?` (${o.matched} signals have a label, ${o.unmatched} do not)`:'');
+ groups($$('ctxOut'),o.byVerdict);groups($$('ctxLean'),o.byLean);
+ const lb=$$('ctxRows');lb.replaceChildren();
+ for(const l of d.labels||[]){const tr=lb.insertRow();const pill=document.createElement('span');pill.className='verdict '+(cls[l.verdict]||'WARN');pill.textContent=word[l.verdict]||l.verdict;
+  [l.symbol,pill,lean[l.lean]||l.lean,l.reason,hm(l.at)].forEach(v=>{const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v})}
+ if(!(d.labels||[]).length){const c=lb.insertRow().insertCell();c.colSpan=5;c.className='empty';c.textContent='No labels yet. They appear while the agent runs, from 09:20 on market days.'}}
+async function load(){try{const r=await fetch('/api/v1/context',{cache:'no-store'});if(r.ok)render(await r.json())}catch(e){}}
+$$('ctxOn').onchange=async()=>{busy=true;try{const r=await fetch('/api/v1/context/switch?on='+$$('ctxOn').checked,{method:'POST'});if(r.ok)render(await r.json())}catch(e){}finally{busy=false;load()}};
+load();setInterval(load,8000);})();</script>
+<script>/* Stock picker agent */
+(()=>{const $$=id=>document.getElementById(id);let busy=false;
+const hm=t=>new Date(t).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
+function render(d){
+ $$('pickOn').checked=!!d.on;$$('pickOn').disabled=busy||!d.configured;
+ $$('pickState').textContent=!d.configured?'Off: needs the AI key (see AI trader above)':!d.on?'Off':d.aiMode==='OFF'?'Waiting: the AI trader above is Off':'Shadow: picks only, nothing is blocked';
+ $$('pickNote').textContent=`Updates every ${d.minutes} min from 09:25 to 14:00 while the agent runs · last run ${d.lastRun==='Never'?'never':hm(d.lastRun)}`+(d.universe?` · ${d.universe} underlyings looked at`:'')+(d.lastError?` · last error: ${d.lastError}`:'');
+ const o=d.outcomes||{};$$('pickReading').textContent=(o.reading||'')+(o.matched!=null?` (${o.matched} signals fall inside a list, ${o.unmatched} do not)`:'');
+ const tb=$$('pickOut');tb.replaceChildren();for(const g of o.groups||[]){const tr=tb.insertRow();[g.name,g.count,g.count?g.winRatePct.toFixed(0)+'%':'—',g.count?(g.avgR>0?'+':'')+g.avgR.toFixed(2)+'R':'—'].forEach(v=>{tr.insertCell().textContent=v})}
+ const rb=$$('pickRows');rb.replaceChildren();
+ for(const p of d.picks||[]){const tr=rb.insertRow();[p.rank,p.symbol,p.lean==='UP'?'Up':'Down',p.reason].forEach(v=>{tr.insertCell().textContent=v})}
+ if(!(d.picks||[]).length){const c=rb.insertRow().insertCell();c.colSpan=4;c.className='empty';c.textContent='No picks yet. They appear while the agent runs, from 09:25 on market days.'}}
+async function load(){try{const r=await fetch('/api/v1/picker',{cache:'no-store'});if(r.ok)render(await r.json())}catch(e){}}
+$$('pickOn').onchange=async()=>{busy=true;try{const r=await fetch('/api/v1/picker/switch?on='+$$('pickOn').checked,{method:'POST'});if(r.ok)render(await r.json())}catch(e){}finally{busy=false;load()}};
+load();setInterval(load,8000);})();</script>
+<script>/* Safety and alerts */
+(()=>{const $$=id=>document.getElementById(id);const inr=n=>'₹'+Math.round(Math.abs(n)).toLocaleString('en-IN');const sgn=n=>n<0?'−':n>0?'+':'';
+let busy=false;
+function render(d){
+ const t=d.dayStop||{},w=d.whatsapp||{};
+ const ls=d.lossStreak||{};
+ {const ap=d.aiPilot||{};$$('apOn').hidden=!!ap.on;$$('apOff').hidden=!ap.on;if(ap.on)$$('apConfirm').hidden=true;
+  $$('apLiveBox').hidden=!ap.on;if(ap.on){const ul=$$('apLiveList');ul.replaceChildren();for(const c of ap.liveChecks||[]){const li=document.createElement('li');li.textContent=(c.ok?'✓ ':'✗ ')+c.label+': '+c.detail;ul.append(li)}
+   $$('apLiveArm').hidden=!!ap.armedToday;$$('apLiveOff').hidden=!ap.armedToday;
+   $$('apLiveNote').textContent=ap.armedToday?'ARMED for today: the AI judge can place real orders once every check above is met. Suggestions it skips are not traded.':'Not armed. While live orders are on, the pilot makes no decisions and suggestions wait for your approval.'}
+  $$('apText').textContent=!ap.on?'Off. You approve suggestions yourself. Turning it on lets the AI judge decide every suggestion and follow its own ideas, pick the strategy each morning and send an end-of-day report, all on paper. It never runs while live orders are on, and the risk limits and the pre-trade audit stay as they are.'
+   :ap.liveBlocks?'On, but paused: live orders are on, and the pilot waits until you arm live trading for today (below). Or turn live orders off and it runs on paper.'
+   :`On, paper only.${ap.todayMode?` Today's strategy: ${ap.todayMode}. ${ap.todayWhy||''}`:' It picks today\'s strategy in the morning.'}${ap.reportedToday?' Today\'s report was sent on Telegram.':' The end-of-day report is sent after 15:35.'}`}
+
+ {const xl=d.expiryLive||{};$$('xlArm').hidden=!!xl.armedToday;$$('xlOff').hidden=!xl.armedToday;
+  $$('xlText').textContent=xl.armedToday?`ARMED for today: ${xl.tradesToday||0} of ${xl.maxTrades} expiry-day trades placed. Real orders go out by themselves when an index's rule fires on its expiry day, until the first loss.`:(xl.liveOrdersOn?'Not armed. Expiry-day calls are followed on paper only.':'Not armed, and the live orders switch (Broker tab) is off. Expiry-day calls are followed on paper only.')}
+ {const at=d.autoTrade||{},lim=t.limit;$$('atOn').hidden=!!at.on;$$('atOff').hidden=!at.on;if(at.on)$$('atConfirm').hidden=true;
+  $$('atText').textContent=at.on?`On. The agent places suggestions from the approved rule by itself (${at.placedToday||0} today). Trading stops for the day at a loss of ${lim?inr(lim):'the daily limit'}, and after 3 losses in a row. Orders go to Upstox only while the live-orders switch is on.`:`Off. Suggestions wait for your approval (60 seconds). It turns off again whenever the app restarts.`}
+ {const hmm=x=>new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const ep=ls.episode;
+  $$('lsText').textContent=!ls.enabled?'Off.':ls.paused?`Trading is off until ${hmm(ls.resumeAt)} after ${ls.trades} losing trades in a row. The review of those trades is below.`:`On. After ${ls.trades} losing trades in a row, new suggestions and orders stop for the rest of the day and ${ls.offDays} full trading day${ls.offDays===1?'':'s'}. Losing run now: ${ls.run||0} of ${ls.trades}.`+(ls.pauses?` Last pause: ${hmm(ep.triggeredAt)}.`:'');
+  $$('lsBox').hidden=!ep;
+  if(ep){
+   const lb=$$('lsRows');lb.replaceChildren();
+   for(const x of ep.trades||[]){const tr=lb.insertRow();[x.symbol,`${x.entry} to ${x.exit} (${x.exitKind})`,(x.pnl>0?'+':'')+x.pnl.toFixed(0)+' INR',hmm(x.closed)].forEach(v=>{tr.insertCell().textContent=v})}
+   const fb=$$('lsFacts');fb.replaceChildren();for(const f of ep.facts||[]){const li=document.createElement('li');li.textContent=f;fb.append(li)}
+   const a=ep.analysis;
+   $$('lsSummary').textContent=a?a.summary:ep.note||(ls.paused?'Waiting for the AI to write the review. It needs the AI key set in IntelliJ.':'No review was written for this pause.');
+   const cb=$$('lsCauses');cb.replaceChildren();const byId={};for(const x of ep.trades||[])byId[x.id]=x;
+   for(const c of a?a.trades||[]:[]){const tr=cb.insertRow();[byId[c.id]?byId[c.id].symbol:c.id,c.cause,c.avoidable?'Yes':'No, bad luck or unclear'].forEach(v=>{tr.insertCell().textContent=v})}
+   const ch=$$('lsChanges');ch.replaceChildren();for(const c of a?a.changes||[]:[]){const li=document.createElement('li');li.textContent=c;ch.append(li)}$$('lsChangesH').hidden=!(a&&(a.changes||[]).length);
+   const st=ep.study;$$('lsStudy').hidden=!st;
+   $$('lsStudyNote').textContent=st?`Written ${hmm(ep.studiedAt)}${ep.studyRuns>1?' and refreshed before trading resumes':''}. It is research, not a rule: nothing here changes a setting by itself.`:ep.studyNote||(ls.paused?(ep.analysis||ep.attempts>=6?'Being written now.':'Starts after the review above.'):'No study was written for this pause.');
+   if(st){$$('lsView').textContent=st.marketView;
+    const fb=$$('lsFocus');fb.replaceChildren();for(const f of st.focus||[]){const tr=fb.insertRow();[f.underlying,f.side==='UP'?'Up':f.side==='DOWN'?'Down':'Either',f.rule||'—',f.why].forEach(v=>{tr.insertCell().textContent=v})}
+    if(!(st.focus||[]).length){const c=fb.insertRow().insertCell();c.colSpan=4;c.className='empty';c.textContent='No stock stood out. The AI recommends being selective.'}
+    const av=$$('lsAvoid');av.replaceChildren();for(const x of st.avoid||[]){const li=document.createElement('li');li.textContent=x.why?`${x.what}: ${x.why}`:x.what;av.append(li)}
+    const rn=$$('lsRuleNotes');rn.replaceChildren();for(const x of st.ruleNotes||[]){const li=document.createElement('li');li.textContent=x;rn.append(li)}
+    $$('lsNext').textContent=st.nextSession;$$('lsCaveat').textContent=st.caveats||''}}
+  const evr=d.lossStreak&&d.lossStreak.evidence||[];$$('lsEvBox').hidden=!evr.length;
+  if(evr.length){$$('lsEvHead').textContent=d.lossStreak.evidenceHeadline||'';const eb=$$('lsEv');eb.replaceChildren();
+   for(const r of evr){const tr=eb.insertRow();[r.dimension,r.bucket,r.trades,r.winRatePct.toFixed(0)+'%',(r.avgR>0?'+':'')+r.avgR.toFixed(2)+'R'].forEach(v=>{tr.insertCell().textContent=v})}}}
+ const used=Math.max(0,Math.min(100,t.usedPct||0));
+ $$('dayFill').style.width=used+'%';$$('dayMeter').setAttribute('aria-valuenow',String(Math.round(used)));
+ $$('dayMeter').className='meter'+(t.paused?' bad':used>=50?' warn':'');
+ $$('dayText').textContent=t.paused?(t.lossStreak?`Paused: ${t.reason}.`:`Paused for today: ${t.reason}. New suggestions start again tomorrow.`):`Today ${sgn(t.pnl)}${inr(t.pnl||0)} · loss limit ${inr(t.limit||0)} (${inr(t.remaining||0)} left) · ${t.trades||0} of ${t.tradeLimit||0} trades · risk per trade ${inr(t.riskPerTrade||0)}`;
+ const chip=$$('chipDay');if(chip){chip.className='chip '+(t.paused?'bad':used>=50?'wait':'ok');chip.textContent=t.paused?(t.lossStreak?'Paused: losing streak':'Paused: loss limit reached'):`Today ${sgn(t.pnl)}${inr(t.pnl||0)} of ${inr(t.limit||0)} limit`}
+ const rb=$$('guardRows');rb.replaceChildren();
+ for(const r of d.rules||[]){const tr=rb.insertRow();const pill=document.createElement('span');pill.className='verdict '+(r.state==='ON'?'PASS':r.state==='OFF'?'BLOCK':'WARN');pill.textContent=r.state==='ON'?'On':r.state==='OFF'?'Switched off':'Not approved';
+  tr.insertCell().textContent=r.symbol;tr.insertCell().textContent=r.rule;
+  const st=tr.insertCell();st.append(pill);if(r.reason){const x=document.createElement('div');x.className='muted';x.textContent=r.reason;st.append(x)}
+  tr.insertCell().textContent=r.signals;tr.insertCell().textContent=r.signals?(r.recentR>0?'+':'')+r.recentR.toFixed(1)+'R':'—';tr.insertCell().textContent=r.losingRun;}
+ if(!(d.rules||[]).length){const c=rb.insertRow().insertCell();c.colSpan=6;c.className='empty';c.textContent='No approved rule yet. Rules appear here after the strategy finder approves one.'}
+ const ac=d.access||{};$$('accessState').textContent=ac.pinSet?`PIN on: every device must log in with the PIN first (stays logged in ${ac.sessionHours} hours). 5 wrong tries lock that address for 5 minutes.`:'No PIN set: only this computer can open the dashboard, other devices are refused. To use it from a phone, set MARKETAI_PIN (6 or more characters) in IntelliJ and restart.'+(ac.problem?' '+ac.problem:'');
+ const g=d.telegram||{};const chans=[g.configured?'Telegram':null,w.configured&&w.on?'WhatsApp':null].filter(Boolean);
+ $$('safetyState').textContent=(t.paused?(t.lossStreak?'Paused after a losing streak':'Paused for today'):'Loss stop active')+' · '+(chans.length?'alerts to '+chans.join(' and '):'no alerts set up');
+ $$('tgState').textContent=!g.configured?'Not set up yet. Follow the steps below, then restart the app.':`Telegram to ${g.to} · ${g.sentToday} of ${g.dailyCap} sent today`+(g.lastOkAt?` · last delivered ${new Date(g.lastOkAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})}`:'')+(g.lastError?` · last problem: ${g.lastError}`:'');
+ $$('tgTest').disabled=!g.configured||busy;
+ $$('waState').textContent=!w.configured?'Not set up yet. Follow the steps below, then restart the app.':`${w.provider==='TWILIO'?'Twilio':'CallMeBot'} to ${w.to} · ${w.on?'on':'off'} · ${w.sentToday} of ${w.dailyCap} sent today`+(w.lastOkAt?` · last delivered ${new Date(w.lastOkAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})}`:'')+(w.lastError?` · last problem: ${w.lastError}`:'');
+ $$('waOn').checked=!!w.on;$$('waOn').disabled=!w.configured||busy;$$('waTest').disabled=!w.configured||busy}
+async function pilotSet(on,word){try{const r=await fetch(`/api/v1/safety/ai-pilot?on=${on}&confirm=${encodeURIComponent(word||'')}`,{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||d.detail||('HTTP '+r.status));$$('apWord').value='';render(d)}catch(e){$$('apText').textContent='Could not change: '+e.message}}
+async function pilotLive(arm,word){try{const r=await fetch(arm?`/api/v1/safety/ai-pilot/arm-live?confirm=${encodeURIComponent(word||'')}`:'/api/v1/safety/ai-pilot/disarm-live',{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||d.detail||('HTTP '+r.status));$$('apLiveWord').value='';render(d)}catch(e){$$('apLiveNote').textContent='Could not change: '+e.message}}
+$$('apLiveWord').oninput=()=>{$$('apLiveGo').disabled=$$('apLiveWord').value.trim()!=='LIVE'};$$('apLiveGo').onclick=()=>pilotLive(true,$$('apLiveWord').value.trim());$$('apLiveOff').onclick=()=>pilotLive(false);
+$$('apOn').onclick=()=>{$$('apConfirm').hidden=false;$$('apWord').focus()};$$('apCancel').onclick=()=>{$$('apConfirm').hidden=true;$$('apWord').value=''};
+$$('apWord').oninput=()=>{$$('apGo').disabled=$$('apWord').value.trim()!=='PILOT'};$$('apGo').onclick=()=>pilotSet(true,$$('apWord').value.trim());$$('apOff').onclick=()=>pilotSet(false);
+async function expiryLive(arm,word){try{const r=await fetch(arm?`/api/v1/safety/expiry-live/arm?confirm=${encodeURIComponent(word||'')}`:'/api/v1/safety/expiry-live/disarm',{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||d.detail||('HTTP '+r.status));$$('xlWord').value='';$$('xlGo').disabled=true;render(d)}catch(e){$$('xlText').textContent='Could not change: '+e.message}}
+$$('xlWord').oninput=()=>{$$('xlGo').disabled=$$('xlWord').value.trim()!=='LIVE'};$$('xlGo').onclick=()=>expiryLive(true,$$('xlWord').value.trim());$$('xlOff').onclick=()=>expiryLive(false);
+async function autoSet(on,word){try{const r=await fetch(`/api/v1/safety/auto-trade?on=${on}&confirm=${encodeURIComponent(word||'')}`,{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||d.detail||('HTTP '+r.status));$$('atWord').value='';render(d)}catch(e){$$('atText').textContent='Could not change: '+e.message}}
+$$('atOn').onclick=()=>{$$('atConfirm').hidden=false;$$('atWord').focus()};$$('atCancel').onclick=()=>{$$('atConfirm').hidden=true;$$('atWord').value=''};
+$$('atWord').oninput=()=>{$$('atGo').disabled=$$('atWord').value.trim()!=='AUTO'};$$('atGo').onclick=()=>autoSet(true,$$('atWord').value.trim());$$('atOff').onclick=()=>autoSet(false);
+async function load(){try{const r=await fetch('/api/v1/safety',{cache:'no-store'});if(r.ok)render(await r.json())}catch(e){}}
+$$('waOn').onchange=async()=>{busy=true;try{await fetch('/api/v1/safety/whatsapp?on='+$$('waOn').checked,{method:'POST'})}finally{busy=false;load()}};
+$$('tgTest').onclick=async()=>{const o=$$('tgResult');busy=true;$$('tgTest').disabled=true;o.textContent='Sending…';o.style.color='';
+ try{const r=await fetch('/api/v1/safety/telegram/test',{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||('HTTP '+r.status));
+  o.textContent=d.ok?'✓ Sent. Check Telegram on your phone.':'✗ '+d.message;o.style.color=d.ok?'var(--buy)':'var(--stop)'}
+ catch(e){o.textContent='✗ Could not run the test: '+e.message;o.style.color='var(--stop)'}finally{busy=false;load()}};
+$$('waTest').onclick=async()=>{const o=$$('waResult');busy=true;$$('waTest').disabled=true;o.textContent='Sending…';o.style.color='';
+ try{const r=await fetch('/api/v1/safety/whatsapp/test',{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||('HTTP '+r.status));
+  o.textContent=(d.ok?'✓ Sent. Check WhatsApp on your phone (it can take a few seconds). ':'✗ ')+(d.ok?'':d.message);o.style.color=d.ok?'var(--buy)':'var(--stop)'}
+ catch(e){o.textContent='✗ Could not run the test: '+e.message;o.style.color='var(--stop)'}finally{busy=false;load()}};
+if($$('chipDay'))$$('chipDay').onclick=()=>{document.getElementById('tab-broker').click();$$('safetyPanel').scrollIntoView({block:'start'})};
+load();setInterval(load,5000);})();</script>
+<script>/* Log out button (shown only when a PIN is in use) */
+(()=>{const b=document.getElementById('logout');if(!b)return;
+fetch('/api/v1/session',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(d.required&&d.loggedIn)b.hidden=false}).catch(()=>{});
+b.onclick=async()=>{b.disabled=true;try{await fetch('/api/v1/session/logout',{method:'POST'})}finally{location.replace('/login.html')}};})();</script>
+<script>async function emergencyExit(){if(!confirm('Request emergency exit of agent-owned positions and halt new BUY orders? Exit is not guaranteed. Verify Upstox directly.'))return;const out=document.getElementById('emergencyResult');try{await request('/api/v1/broker/execution/emergency','POST');out.textContent='Emergency intent recorded; verify broker closure. Persistent halt remains active.';}catch(e){out.textContent='Emergency request unconfirmed: '+e.message+'; check Upstox directly.';}}</script>
+<script>/* Dashboard layer: tabs, status chips, setup steps, the recommendation ticket and the audit tab.
+   Reuses globals from the main script: $, el, money, state, busy, post, clockOffset, diagData. */
+(()=>{
+const TABS=['scanner','audit','strategy','chart','trades','contracts','broker','research'];
+function showTab(name,focus){
+ for(const t of TABS){const b=$('tab-'+t),p=$('panel-'+t),on=t===name;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;p.hidden=!on;}
+ if(focus)$('tab-'+name).focus();
+ try{localStorage.setItem('marketai.tab',name)}catch{}
+ if(name==='chart'){const f=$('chartFrame');if(f&&!f.getAttribute('src'))f.setAttribute('src','/chart.html?embed=1')}
+ if(name==='contracts'&&typeof drawCharts==='function')drawCharts();
+ if(name==='trades'&&typeof drawCharts==='function')drawCharts();
+}
+for(const t of TABS){const b=$('tab-'+t);b.addEventListener('click',()=>showTab(t));b.addEventListener('keydown',e=>{const i=TABS.indexOf(t);if(e.key==='ArrowRight')showTab(TABS[(i+1)%TABS.length],true);if(e.key==='ArrowLeft')showTab(TABS[(i+TABS.length-1)%TABS.length],true);});}
+let saved='scanner';try{saved=localStorage.getItem('marketai.tab')||'scanner'}catch{}
+showTab(TABS.includes(saved)?saved:'scanner');
+
+/* ---------- status chips and setup steps ---------- */
+function chip(id,cls,text){const n=$(id);n.className='chip '+cls;n.textContent=text;}
+let last={a:null,auth:false};
+window.afterUpdate=(s,a,auth)=>{
+ last={a,auth};const u=a.universe||{};
+ chip('chipAuth',auth?'ok':'bad',auth?'Upstox logged in':'Upstox login needed');
+ chip('chipFeed',u.connected?'ok':auth?'bad':'',u.connected?'Feed connected':'Feed not connected');
+ chip('chipSession',u.regularSession?'ok':'wait',u.regularSession?'Market open':'Market closed');
+ chip('chipAgent',a.running?'ok':'wait',a.running?'Agent running':'Agent stopped');
+ const ready=auth&&u.connected&&a.running;$('setup').hidden=ready;
+ const steps=[auth,!!u.connected,!!a.running];let current=steps.indexOf(false);
+ steps.forEach((done,i)=>{$('step'+(i+1)).className='step'+(done?' done':i===current?' current':'')});
+ $('loginLink').hidden=auth;$('connectBtn').hidden=!!u.connected;$('connectBtn').disabled=!auth||busy;
+ renderTicket();
+};
+
+/* ---------- audits ---------- */
+let reports=[],auditSig='';
+const verdictText={PASS:'All checks passed',WARN:'Passed with warnings',BLOCK:'Blocked'};
+function headline(r){const b=(r.checks||[]).filter(c=>c.status==='BLOCK'),w=(r.checks||[]).filter(c=>c.status==='WARN');
+ if(b.length)return b[0].reason+(b.length>1?` (+${b.length-1} more)`:'');return w.length?`${w.length} warning${w.length>1?'s':''}: ${w[0].reason}`:'Every check passed';}
+const groups=[['DATA','Data quality'],['HISTORY','History'],['LIVE','Live market'],['EVENTS','Events and company'],['RISK','Risk and costs']];
+const checkName=n=>n.replace(/-/g,' ').replace(/^./,c=>c.toUpperCase());
+function checklist(r){const wrap=el('div');for(const [cat,title] of groups){const cs=(r.checks||[]).filter(c=>c.category===cat);if(!cs.length)continue;const g=el('div',null,'checkgroup');g.append(el('h4',title));
+ for(const c of cs){const row=el('div',null,'check');row.append(el('span',c.status,'st '+c.status),el('span',checkName(c.name),'nm'),el('span',c.reason,'rs'));g.append(row)}wrap.append(g)}return wrap;}
+async function loadAudits(){try{const d=await request('/api/v1/audit');reports=d.reports||[];const sig=JSON.stringify(reports.map(r=>[r.instrumentKey,r.at,r.overall]))+$('auditFilter').value;
+ $('auditCount').textContent=reports.length?String(reports.length):'';
+ const ds=d.status?.data;$('auditLoaded').textContent=ds?`Candles cached for ${ds.cachedInstruments} contracts${ds.loading?` · ${ds.loading} loading`:''}`:'';
+ if(sig!==auditSig){auditSig=sig;renderAudits();renderTicket(true);}}catch(e){$('auditLoaded').textContent='Audit data unavailable: '+e.message}}
+function renderAudits(){const f=$('auditFilter').value,list=reports.filter(r=>!f||r.overall===f),root=$('auditList');
+ const open=new Set([...root.querySelectorAll('details[open]')].map(n=>n.dataset.key));root.replaceChildren();
+ if(!list.length){root.append(el('p',reports.length?'No audits match this filter.':'No audits yet. They appear once the agent finds a candidate.','empty'));return}
+ for(const r of list){const d=el('details',null,'report');d.dataset.key=r.instrumentKey;d.open=open.has(r.instrumentKey);const s=el('summary');
+  const t=el('time',new Date(r.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'}),'muted');t.dateTime=r.at;
+  s.append(el('span',r.pending?'Loading':verdictText[r.overall],'verdict '+(r.pending?'WARN':r.overall)),el('span',r.symbol||r.instrumentKey,'sym'),el('span',headline(r),'hl'),t);
+  const body=el('div',null,'body');if(r.plan)body.append(el('div',r.plan,'plan'));body.append(checklist(r));d.append(s,body);root.append(d)}}
+$('auditFilter').addEventListener('change',()=>{auditSig='';loadAudits()});
+loadAudits();setInterval(loadAudits,3000);
+
+/* ---------- NSE reference data ---------- */
+async function loadReference(){try{const d=await request('/api/v1/audit/reference'),n=d.nse||{},ref=d.loaded?.reference||{};
+ $('refSummary').textContent=!n.enabled?'Pulling from NSE is turned off (audit.nse.enabled).':n.running?'Pulling from NSE now. This takes a few minutes.':`Last pulled: ${n.lastSuccess==='never'?'never':new Date(n.lastSuccess).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'}`;
+ const body=$('refRows');body.replaceChildren();const src=n.sources||{};
+ for(const [k,v] of Object.entries(src)){const tr=body.insertRow();tr.insertCell().textContent=k;const c=tr.insertCell();c.textContent=v;c.className=/^OK/.test(v)?'src-ok':/^FAILED/.test(v)?'src-bad':'src-warn'}
+ if(!Object.keys(src).length){const c=body.insertRow().insertCell();c.colSpan=2;c.className='empty';c.textContent='Nothing pulled yet. The first pull starts about a minute after the app starts.'}
+ $('refFiles').textContent=`In use: ${ref.events??0} events (${ref.generatedEvents??0} from NSE), ${ref.fundamentalsCompanies??0} companies (${ref.generatedFundamentals??0} from NSE), F&O ban list ${ref.banListFetched&&ref.banListFetched!=='never'?ref.banListSize+' stocks':'not fetched yet'}${ref.banListError?' ('+ref.banListError+')':''}.`;
+ $('refRefresh').disabled=!!n.running||!n.enabled;}catch(e){$('refSummary').textContent='Reference data unavailable: '+e.message}}
+$('refRefresh').addEventListener('click',async()=>{$('refRefresh').disabled=true;try{await request('/api/v1/audit/reference/refresh','POST')}catch(e){$('refSummary').textContent=e.message}loadReference()});
+loadReference();setInterval(loadReference,15000);
+
+/* ---------- the recommendation ticket ---------- */
+let ticketSig='';
+const reasonLabel=r=>String(r).startsWith('Audit BLOCK')?'Blocked by audit':r==='Momentum not qualified'?'No momentum':r==='Live liquidity'?'Too illiquid':r==='Risk budget'?'Over risk budget':r==='120s cooldown'?'Cooling down':r;
+function plan(t,r){const text=(r&&r.plan)||(/PLAN: ([^|]*)/.exec(t.reason||'')||[])[1]||'';return{time:(/time stop (\d\d:\d\d) IST/.exec(text)||[])[1],exitIf:(/exit early if ([^;|]+)/.exec(text)||[])[1]}}
+function level(cls,label,value,note){const d=el('div',null,'level '+cls);d.append(el('span',label),el('b',value),el('em',note||''));return d}
+function renderTicket(force){
+ const box=$('ticket'),a=last.a||{},u=a.universe||{},trades=state?.trades||[];
+ const t=trades.slice().reverse().find(x=>x.status==='PENDING')||trades.slice().reverse().find(x=>x.status==='OPEN'||x.status==='BROKER_SUBMITTED')
+  ||trades.slice().reverse().find(x=>x.status==='ADVICE'&&Date.now()-Date.parse(x.created)<5*60000);
+ const r=t&&(reports.find(x=>x.instrumentKey===t.instrument&&!x.pending)||(t.underlyingSymbol&&reports.find(x=>x.underlying===t.underlyingSymbol&&!x.pending)));
+ const sig=t?[t.id,t.status,t.rejectionReason,r?.at,window.liveReady,busy].join('|'):['idle',last.auth,u.connected,a.running,u.regularSession,a.note,JSON.stringify(counts())].join('|');
+ if(!force&&sig===ticketSig){tick();return}ticketSig=sig;
+ const open=box.querySelector('details')?.open;box.replaceChildren();box.removeAttribute('data-verdict');box.removeAttribute('data-state');
+ if(!t){idle(box,a,u);return}
+ if(t.status==='ADVICE'){adviceTicket(box,t,r,open);return}
+ const c=t.contract||{},shares=c.optionType==='EQ',lots=c.lotSize&&!shares?t.quantity/c.lotSize:null,p=plan(t,r),pending=t.status==='PENDING';
+ box.dataset.ticket=t.id;if(r)box.dataset.verdict=r.overall;if(!pending)box.dataset.state='open';
+ const head=el('div',null,'ticket-head'),left=el('div');
+ left.append(el('div',pending?'New recommendation · waiting for you':t.status==='OPEN'?'Open position':'Order sent to Upstox','ticket-kicker'),
+  el('div',`Buy ${c.tradingSymbol||t.instrument}`,'ticket-title'),
+  el('div',shares?`${t.quantity} share${t.quantity>1?'s':''} · intraday, closed the same day${t.setup?' · '+t.setup:''}`:`${t.quantity} units${lots?` (${lots} lot${lots>1?'s':''} of ${c.lotSize})`:''} · expires ${c.expiryDate||'—'}${t.setup?' · '+t.setup:''}`,'ticket-sub'));
+ head.append(left);
+ if(pending){const ring=el('div',null,'ring');ring.id='ticketRing';ring.innerHTML='<svg viewBox="0 0 76 76" aria-hidden="true"><circle class="track" cx="38" cy="38" r="33" fill="none" stroke-width="6"/><circle class="arc" cx="38" cy="38" r="33" fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray="207.3" stroke-dashoffset="0"/></svg><div class="secs" aria-label="seconds left to approve"><span><span id="ticketSecs">60</span><small>sec left</small></span></div>';head.append(ring)}
+ box.append(head);
+ const lv=el('div',null,'levels');const pct=(x)=>t.entry?`${x>=t.entry?'+':''}${((x/t.entry-1)*100).toFixed(1)}%`:'';
+ lv.append(level('limit','Buy at most','₹'+money(t.entry),'limit price'),level('stop',t.underlyingKey&&!shares?'Backup stop-loss':'Stop-loss','₹'+money(t.stop),t.underlyingKey?pct(t.stop)+' · Upstox order':pct(t.stop)),level('target','Target','₹'+money(t.target),pct(t.target)),
+  level('',t.status==='OPEN'?'P&L now':'Risk',t.status==='OPEN'?'₹'+money(t.pnl):'₹'+money((t.entry-t.stop)*t.quantity),t.status==='OPEN'?'':t.underlyingKey&&!shares?'to the backup stop, before charges':'if stop-loss hits, before charges'));
+ box.append(lv);
+ {const pv=state?.previews?.[t.id];if(pv&&t.status==='PENDING'){const ln=el('p','','muted');ln.textContent=`After charges: about ₹${money(pv.netIfTarget)} if the target is hit (charges ₹${money(pv.chargesIfTarget)}), about ₹${money(pv.netIfStop)} if the stop-loss is hit (charges ₹${money(pv.chargesIfStop)}).`;box.append(ln)}}
+ const ul=el('ul',null,'plan-lines');
+ if(p.time)ul.append(li('Exit by',p.time+' IST if neither level is hit'));
+ if(t.underlyingKey){const ce=t.direction==='CE',u=t.underlyingSymbol;ul.append(li('Exit at once if',`${u} ${ce?'falls to':'rises to'} ${money(t.underlyingStop)} (stop) or ${ce?'reaches':'falls to'} ${money(t.underlyingTarget)} (target)`));if(t.timeStop&&!p.time)ul.append(li('Exit by',new Date(t.timeStop).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})+' IST if neither level is hit'));}
+ else if(p.exitIf)ul.append(li('Exit early if',p.exitIf));
+ ul.append(li('Why',((t.reason||'').replace(/^PLAN: [^|]*\|\s*/,'').split(/\s*\|\s*Pre-trade audit/)[0])||'—'));
+ box.append(ul);
+ if(pending){const act=el('div',null,'ticket-actions');const cd=el('span','','countdown');cd.dataset.created=t.created;cd.hidden=true;act.append(cd);
+  const nse=/^NSE_(FO|EQ)\|/.test(String(t.instrument));
+  if(window.liveReady&&nse){const b=el('button','Approve and send order','approve');b.dataset.approve='true';b.disabled=busy;b.onclick=()=>{if(confirm(`Send a REAL Upstox BUY order for ${t.quantity} × ${c.tradingSymbol} at up to ₹${money(t.entry)}?`))post('/'+encodeURIComponent(t.id)+'/approve')};act.append(b)}
+  const rj=el('button','Skip','reject');rj.disabled=busy;rj.onclick=()=>post('/'+encodeURIComponent(t.id)+'/reject');act.append(rj);
+  if(!nse)act.append(el('small','Live orders are only enabled for NSE options and shares. If you agree, place this SENSEX/BSE order yourself in Upstox.'));
+  else if(!window.liveReady)act.append(el('small','Approve is off because live orders are off (or the Upstox ledger has not reconciled yet). Turn them on in the Broker tab.'));
+  box.append(act)}
+ if(r){const d=el('details',null,'checks');d.open=!!open;const s=el('summary');s.append(el('span',verdictText[r.overall],'verdict '+r.overall),document.createTextNode(` ${headline(r)}`));d.append(s,checklist(r));box.append(d)}
+ else box.append(el('p','Audit details for this trade are not in memory (for example after a restart).','chartnote'));
+ if(t.analysis){const d=el('details',null,'checks');d.append(el('summary','AI explanation'),el('div',t.analysis,'analysis'));box.append(d)}
+ tick();
+}
+function adviceTicket(box,t,r,open){
+ box.dataset.ticket=t.id;box.dataset.state='advice';
+ const head=el('div',null,'ticket-head'),left=el('div');
+ left.append(el('div','Spread idea · advice only, place both legs yourself in Upstox','ticket-kicker'),el('div',`${t.spreadName} on ${t.underlyingSymbol}`,'ticket-title'),
+  el('div',`${t.quantity} units per leg · created ${new Date(t.created).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})} IST`,'ticket-sub'));
+ head.append(left);box.append(head);
+ const legs=el('ul',null,'legs');
+ for(const l of t.legs||[]){const n=el('li');n.append(el('span',l.side,'side '+l.side),el('span',l.symbol),el('span',(l.side==='BUY'?'at up to ₹':'at no less than ₹')+money(l.price)));legs.append(n)}
+ box.append(legs);
+ const debit=t.spreadKind==='DEBIT',lv=el('div',null,'levels');
+ lv.append(level('limit',debit?'Net debit':'Net credit','₹'+money(Math.abs(t.entry)),'per unit'),level('target','Max profit','₹'+money(t.maxProfit),'if held to expiry'),level('stop','Max loss','₹'+money(t.maxLoss),'if held to expiry'),level('','Breakeven',money(t.breakeven),'underlying at expiry'));
+ box.append(lv);
+ const ul=el('ul',null,'plan-lines'),ce=t.direction==='CE',u=t.underlyingSymbol;
+ ul.append(li('Exit both legs if',`${u} ${ce?'falls to':'rises to'} ${money(t.underlyingStop)} (stop) or ${ce?'reaches':'falls to'} ${money(t.underlyingTarget)} (target)`));
+ if(t.timeStop)ul.append(li('Exit by',new Date(t.timeStop).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})+' IST if neither level is hit'));
+ ul.append(li('Margin',debit?'Debit spread: you pay the net debit; check Upstox for any extra margin':'Credit spread: needs margin for the sold leg; check Upstox before placing'));
+ box.append(ul);
+ box.append(el('p','The app does not place spread orders. This idea is followed in the forward test either way. It stays on screen for 5 minutes.','chartnote'));
+ if(r){const d=el('details',null,'checks');d.open=!!open;const s=el('summary');s.append(el('span',verdictText[r.overall],'verdict '+r.overall),document.createTextNode(` Breakout audit: ${headline(r)}`));d.append(s,checklist(r));box.append(d)}
+ if(t.analysis){const d=el('details',null,'checks');d.append(el('summary','AI explanation'),el('div',t.analysis,'analysis'));box.append(d)}
+}
+function li(k,v){const n=el('li');n.append(el('span',k),el('span',v));return n}
+function counts(){const m={};for(const d of (typeof diagData!=='undefined'?diagData:[])){const k=reasonLabel(d.reason);m[k]=(m[k]||0)+1}return m}
+function idle(box,a,u){
+ const title=!last.auth?'Log in to Upstox to start':!u.connected?'Market feed is not connected':!a.running?'The agent is stopped':!u.regularSession?'The market is closed':'No trade right now';
+ box.append(el('div','Recommendation','ticket-kicker'),el('div',title,'idle-title'));
+ const note=!last.auth||!u.connected?'':a.note&&a.note!=='Stopped'?a.note:!a.running&&last.auth&&u.connected?'Press Start agent. It scans every 5 seconds and shows a recommendation here only when every audit check is free of BLOCKs.':'';
+ if(note)box.append(el('p',note,'idle-note'));
+ const m=counts(),keys=Object.keys(m);
+ if(keys.length){const wrap=el('div',null,'reasons');for(const k of keys.sort((x,y)=>m[y]-m[x])){const s=el('span');s.append(el('b',String(m[k])),document.createTextNode(k));wrap.append(s)}box.append(el('h3',`${(diagData||[]).length} contracts watched`),wrap)}
+ const lastBlock=reports.find(r=>r.overall==='BLOCK'&&!r.pending);
+ if(lastBlock)box.append(el('p',`Last blocked: ${lastBlock.symbol} · ${headline(lastBlock)}`,'chartnote'));
+}
+function tick(){const secs=$('ticketSecs'),cd=$('ticket').querySelector('[data-created]');if(!secs||!cd)return;
+ const left=Math.max(0,Math.min(60,Math.ceil((Date.parse(cd.dataset.created)+60000-Date.now()-clockOffset)/1000)));
+ secs.textContent=left;const arc=$('ticketRing').querySelector('.arc');arc.style.strokeDashoffset=String(207.3*(1-left/60));$('ticketRing').classList.toggle('low',left<=15);
+ if(!left){secs.textContent='0';$('ticket').querySelector('.ticket-kicker').textContent='Expired · not approved in time'}}
+setInterval(tick,1000);
+})();
+</script>
+<script>/* Strategy tab: history tests and the no-money forward test; Scanner: opening-range setups table. */
+(()=>{
+const f2=v=>v==null||!isFinite(v)?'—':Number(v).toFixed(2);
+const pct=v=>v==null||!isFinite(v)?'—':Number(v).toFixed(0)+'%';
+const r2=v=>v==null||!isFinite(v)?'—':(v>0?'+':'')+Number(v).toFixed(2)+'R';
+function cells(tr,vals,classes){vals.forEach((v,i)=>{const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v;if(classes&&classes[i])td.className=classes[i]})}
+function badge(v){return el('span',v==='PASS'?'Positive':v==='BLOCK'?'Loses money':'Not proven','verdict '+v)}
+const tone=v=>v>0?'green':v<0?'red':'';
+
+/* ----- Scanner: setups ----- */
+let lastMode='';
+let lastScalp=null;
+const prevAfter=window.afterUpdate;
+window.afterUpdate=(s,a,auth)=>{prevAfter?.(s,a,auth);
+ const orb=!!a.strategyMode&&a.strategyMode!=='momentum',scalp=a.strategyMode==='scalp';$('setupsPanel').hidden=!orb;
+ if(scalp!==lastScalp){lastScalp=scalp;
+  $('setupsTitle').textContent=scalp?'Scalp setups (buy only)':'Opening-range setups';
+  $('setupsLead').textContent=scalp?'What the agent sees on each underlying\'s 1-minute chart. A scalp is recommended only on a fresh break of the last 5 minutes\' high, above VWAP, in a 1-minute uptrend, when a call or the shares fit your risk and the audit passes.':'Each underlying\'s 09:15–09:30 range and what the agent sees now. A recommendation is made only when a breakout is fresh, an option fits and the audit passes.';
+  $('thHi').textContent=scalp?'5-min high':'Range high';$('thLo').textContent=scalp?'VWAP':'Range low';$('thAtr').textContent=scalp?'Normal 1-min range':'Normal 5-min range';}
+ if(orb!==lastMode){lastMode=orb;const h=document.querySelectorAll('#diagnostics thead th');if(h.length>9){h[9].textContent=orb?'Delta':'Score'}
+  $('diagLead').textContent=orb?'Options watched for the setups above, and why each one is or is not the option to trade. Delta is the option\'s sensitivity to the underlying.':'Why each contract is or isn\'t a candidate. Score is the RSI-based momentum score, not a chance of profit. Risk is per lot in INR.';
+  $('scannerTitle').textContent=orb?'Options being watched':'Every contract being watched';}
+ if(!orb)return;
+ const body=$('setupRows');body.replaceChildren();const rows=a.setups||[];
+ if(!rows.length){const c=body.insertRow().insertCell();c.colSpan=7;c.className='empty';c.textContent=a.running?'Waiting for the first scan of the market.':'Start the agent to watch for breakouts.';return}
+ for(const r of rows){const tr=body.insertRow();const st=String(r.status||'');
+  const cls=st.includes('ready:')?'green':st.includes('audit BLOCK')?'red':r.direction?'amber':'muted';
+  cells(tr,[r.symbol,f2(r.spot),r.orHigh?f2(r.orHigh):'—',r.orLow?f2(r.orLow):'—',r.atr5?f2(r.atr5):'—',r.direction?`${a.strategyMode==='scalp'?'Buy':r.direction}: stop ${f2(r.stop)}, target ${f2(r.target)}`:'—',st],[null,null,null,null,null,null,cls])}
+};
+
+/* ----- Strategy: settings and history tests ----- */
+let unders=[],detailKey='',runsSig='';
+async function loadUnderlyings(){try{unders=await request('/api/v1/strategy/underlyings');const sel=$('btUnderlying');sel.replaceChildren();
+ for(const u of unders){const o=document.createElement('option');o.value=u.key;o.textContent=u.symbol+(u.index?' (index)':'');sel.append(o)}}catch(e){$('btNote').textContent='Underlyings unavailable until the contract list loads: '+e.message}}
+let modeSig='',modeBusy=false;
+const MODE_SHORT={auto:'Auto: best tested',scalp:'Scalp',orb:'Opening range','debit-spread':'Debit spread','credit-spread':'Credit spread',momentum:'Momentum (old)'};
+function renderModes(d){const sig=JSON.stringify([d.mode,(d.modes||[]).map(m=>m.id)]);const cur=(d.modes||[]).find(m=>m.id===d.mode);
+ $('chipStrategy').textContent='Strategy: '+(cur?cur.name:d.mode)+' · '+(d.focus==='stocks'?'Stocks':'Index calls');
+ renderFocus(d);
+ const desc=$('modeDesc');desc.replaceChildren();if(cur){desc.append(el('b',cur.name+': '),cur.description+(cur.ordersFromApp?'':' Advice only: no Approve button, no orders from the app.'))}
+ if(sig===modeSig)return;modeSig=sig;const box=$('modes');box.replaceChildren();
+ for(const m of d.modes||[]){const lab=el('label',null,'mode'),inp=document.createElement('input');inp.type='radio';inp.name='strategyMode';inp.value=m.id;inp.checked=m.id===d.mode;
+  lab.title=m.description;inp.onchange=()=>setMode(m.id,m.name);lab.append(inp,el('strong',MODE_SHORT[m.id]||m.name));if(!m.ordersFromApp)lab.append(el('span','advice','tag'));box.append(lab)}}
+async function loadResearch(){try{const r=await fetch('/api/v1/researcher',{cache:'no-store'});if(!r.ok)return;const d=await r.json();
+ $('researchState').textContent=`${d.totalTried} rules tried in total · bar raised by ${(d.pfExtra||0).toFixed(2)} · ${d.running?'running…':'last run '+(d.lastRunDay||'never')}`;
+ $('researchNote').textContent=d.lastNote||'';
+ const tb=$('researchRows');tb.replaceChildren();
+ for(const x of d.rules||[]){const tr=tb.insertRow();[x.symbol,x.label,x.status==='WATCH'?'On paper (watch)':x.status==='CONFIRMED'?'Confirmed (approved calls rule)':'Retired',`${x.trainTrades} trades, ${x.trainR>0?'+':''}${x.trainR.toFixed(2)}R`,`${x.unseenTrades} trades, ${x.unseenR>0?'+':''}${x.unseenR.toFixed(2)}R, PF ${x.unseenPf.toFixed(2)}`,x.evidence].forEach(v=>{tr.insertCell().textContent=v})}
+ if(!(d.rules||[]).length){const c=tb.insertRow().insertCell();c.colSpan=6;c.className='empty';c.textContent='No AI-researched rule has passed the history tests yet. Rules that fail are only counted.'}}catch(e){}}
+$('researchRun').onclick=async()=>{$('researchRun').disabled=true;$('researchNote').textContent='Running: the AI proposes, the app tests (can take a minute)…';try{const r=await fetch('/api/v1/researcher/run',{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||d.detail||('HTTP '+r.status));loadResearch()}catch(e){$('researchNote').textContent='Could not run: '+e.message}finally{$('researchRun').disabled=false}};
+loadResearch();setInterval(loadResearch,60000);
+let focusSig='';
+function renderFocus(d){const f=d.focus||'indices';if(focusSig===f)return;focusSig=f;const box=$('focusBox');box.replaceChildren();
+ const opts=[['indices','Index calls (NIFTY, BANKNIFTY, SENSEX)'],['stocks','Stocks']];
+ for(const [id,name] of opts){const lab=el('label',null,'mode'),inp=document.createElement('input');inp.type='radio';inp.name='focusGroup';inp.value=id;inp.checked=id===f;inp.onchange=()=>setFocus(id);lab.append(inp,el('strong',name));box.append(lab)}
+ $('focusNote').textContent=f==='indices'?'Only NIFTY, BANKNIFTY and SENSEX are scanned and suggested, call options only. The AI agents work this group too.':'Only F&O stocks are scanned and suggested. The AI agents work this group too.'}
+async function setFocus(id){try{const d=await request('/api/v1/strategy/focus?value='+encodeURIComponent(id),'POST');focusSig='';modeSig='';renderModes(d);$('modeNote').textContent='Focus changed. Takes effect at the next scan.';loadOverview()}catch(e){$('modeNote').textContent='Could not change focus: '+e.message;focusSig='';loadOverview()}}
+async function setMode(id,name){if(modeBusy)return;modeBusy=true;$('modeNote').textContent='Switching…';
+ try{const d=await request('/api/v1/strategy/mode?value='+encodeURIComponent(id),'POST');modeSig='';runsSig='';renderModes(d);$('modeNote').textContent=`Switched to ${name}. Takes effect at the next scan.`;loadOverview()}
+ catch(e){$('modeNote').textContent='Could not switch: '+e.message;modeSig='';loadOverview()}finally{modeBusy=false}}
+$('chipStrategy').addEventListener('click',()=>{$('tab-strategy').click();$('modes').scrollIntoView({behavior:'smooth',block:'center'})});
+async function loadOverview(){try{const d=await request('/api/v1/strategy'),s=d.settings||{},p=s.setup||{};
+ renderModes(d);
+ const spreadText=s.mode==='debit-spread'?' Expressed as a debit spread: buy the option nearest delta 0.5, sell the next strike nearest the target, same expiry. Advice only.':s.mode==='credit-spread'?' Expressed as a credit spread: sell an out-of-the-money option on the other side near delta 0.30, buy a hedge 2 strikes further. Advice only; needs margin.':'';
+ const sc=s.scalp||{};
+ $('historyPanel').hidden=s.mode==='auto'||s.mode==='index-calls'; // Auto mode is tested by the strategy finder
+ $('setupText').textContent=s.mode==='index-calls'?'NIFTY, BANKNIFTY and SENSEX, call options only: a suggestion needs a calls-only rule that passed the strategy finder (training, unseen and newest months). No passing rule = no suggestion on that index (its untested rules run on paper only). Stocks keep their Auto rules.':s.mode==='auto'?'Each underlying (indices and approved stocks) is traded only with the rule the strategy finder approved for it (see Strategy finder below): profitable on the training months and on newer months it never saw. Where nothing is approved, the agent makes no suggestion on that index. Covers NIFTY, BANKNIFTY, SENSEX and 40 liquid F&O stocks; scalp rules buy calls only, the other rule types buy calls or puts. Stop, target and time limit come from the approved rule.':s.mode==='scalp'?`Buy-only scalping on 1-minute candles, from ${OrbSetupTime(sc.startMinute)} to ${OrbSetupTime(sc.latestEntryMinute)}. Signal when a completed 1-minute candle closes above the highest high of the previous ${sc.breakoutBars} minutes, above VWAP (not more than ${sc.maxExtensionAtr}× the normal 1-minute range above it), with EMA ${sc.emaFast} above EMA ${sc.emaSlow}; for stocks the candle's volume must be at least ${sc.minVolumeRatio}× average. Stop below that 5-minute base (${sc.minStopAtr}–${sc.maxStopAtr}× the normal 1-minute range), target ${sc.targetR}× the risk, exit after ${s.scalpTimeStopMinutes} minutes at the latest. Indices: buy a call with delta ${s.scalpDelta?.[0]}–${s.scalpDelta?.[1]}. Stocks: ${s.scalpStockInstrument==='shares'?'buy the shares':s.scalpStockInstrument==='call'?'buy a call only':'buy a call if one lot fits your risk, otherwise the shares'} (intraday). Up to ${s.scalpMaxPerUnderlying} scalps per underlying per day; one position at a time.`:s.mode==='momentum'?'Premium momentum (the old rule): EMA 9 above EMA 20 and RSI 55-75 on the option premium, stop 5% and target 10% of the premium. Not history-tested the same way.':
+  `Opening range = first ${p.orMinutes} minutes from 09:15. Signal when a completed 5-minute candle closes beyond the range (plus ${p.bufferAtr}× the normal 5-minute range) in line with the 5-minute trend. Stop at the breakout candle's opposite end (${p.minStopAtr}–${p.maxStopAtr}× the normal range), target ${p.targetR}× the risk, exit after ${s.timeStopMinutes} minutes at the latest, no new entries after ${OrbSetupTime(p.latestEntryMinute)}. Option: delta ${s.delta?.[0]}–${s.delta?.[1]}, spread up to ${s.maxSpreadPct}%${s.avoidExpiryDay?', not expiring today':''}. Always watched: ${(s.underlyings||[]).map(k=>k.split('|').pop()).join(', ')}, plus up to 7 of the most active stocks.`+spreadText;
+ const runs=Object.values(d.runs||{}),busy=runs.some(r=>r.state==='RUNNING'||r.state==='QUEUED');
+ const sig=JSON.stringify([runs.map(r=>[r.key,r.state,r.message]),(d.results||[]).map(r=>[r.key,r.to,r.all?.trades])]);
+ if(sig===runsSig)return;runsSig=sig;
+ const rb=$('btRuns');rb.replaceChildren();
+ for(const r of runs.sort((a,b)=>String(b.started).localeCompare(String(a.started)))){const tr=rb.insertRow();cells(tr,[r.symbol,r.months+' months',r.state==='DONE'?'Finished':r.state==='FAILED'?'Failed':r.state==='QUEUED'?'Queued':'Running',r.message],[null,null,r.state==='FAILED'?'red':r.state==='DONE'?'green':'amber',null])}
+ if(!runs.length){const c=rb.insertRow().insertCell();c.colSpan=4;c.className='empty';c.textContent='No tests yet. Index underlyings are tested automatically about 90 seconds after you log in.'}
+ const res=$('btResults');res.replaceChildren();
+ for(const r of d.results||[]){const a=r.all||{},tr=res.insertRow();tr.tabIndex=0;tr.style.cursor='pointer';tr.onclick=()=>showDetail(r.key);tr.onkeydown=e=>{if(e.key==='Enter')showDetail(r.key)};
+  cells(tr,[r.symbol,`${r.from} to ${r.to}`,a.trades,pct(a.winRatePct),r2(a.avgR),f2(a.profitFactor),Number(a.maxDrawdownR||0).toFixed(1)+'R',badge(r.verdict)],[null,null,null,null,tone(a.avgR),null,null,null])}
+ if(!(d.results||[]).length){const c=res.insertRow().insertCell();c.colSpan=8;c.className='empty';c.textContent='No finished tests yet.'}
+ if(detailKey)showDetail(detailKey,true);
+}catch(e){$('btNote').textContent='Strategy data unavailable: '+e.message}}
+function OrbSetupTime(m){m=+m||870;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function statsTable(title,map){const w=el('div');w.append(el('h3',title));const t=document.createElement('table');t.innerHTML='<thead><tr><th>Group</th><th>Trades</th><th>Win rate</th><th>Per trade</th><th>Total</th><th>Profit factor</th><th>Worst drawdown</th></tr></thead>';const b=t.createTBody();
+ for(const [k,s] of Object.entries(map)){const tr=b.insertRow();cells(tr,[k,s.trades,pct(s.winRatePct),r2(s.avgR),r2(s.totalR),f2(s.profitFactor),Number(s.maxDrawdownR||0).toFixed(1)+'R'],[null,null,null,tone(s.avgR),tone(s.totalR),null,null])}
+ const sc=el('div',null,'scroll');sc.append(t);w.append(sc);return w}
+async function showDetail(key,quiet){detailKey=key;const box=$('btDetail');try{const r=await request('/api/v1/strategy/backtest?underlying='+encodeURIComponent(key));
+ box.replaceChildren();const a=r.all||{};
+ const head=el('div',null,'heading');head.append(el('h2',`${(unders.find(u=>u.key===key)||{}).symbol||key}: ${r.from} to ${r.to}`),badge(r.verdict));box.append(head);
+ box.append(el('p',`${r.verdictReason}. ${r.sessions} sessions, average risk ${f2(r.avgRiskPoints)} points per trade, charges counted as ${f2(r.costPoints)} points per trade. 1R = the distance from entry to stop.`,'lead'));
+ box.append(statsTable('By type of day (judged after the day closed)',r.byDayType),statsTable('By direction',r.byDirection),statsTable('First 70% of days vs most recent 30%',{'Earlier days (in-sample)':r.inSample,'Most recent days (out-of-sample)':r.outOfSample}),statsTable('By month',r.byMonth));
+ const t=document.createElement('table');t.innerHTML='<thead><tr><th>Day</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Why</th><th>Result</th><th>Day type</th></tr></thead>';const b=t.createTBody();
+ for(const x of (r.trades||[]).slice(-40).reverse()){const tr=b.insertRow();cells(tr,[x.day,x.dir,f2(x.entry),f2(x.stop),f2(x.target),f2(x.exit),x.exitReason,r2(x.rNet),x.dayType],[null,null,null,null,null,null,null,tone(x.rNet),null])}
+ box.append(el('h3','Most recent 40 simulated trades'));const sc=el('div',null,'scroll');sc.append(t);box.append(sc);
+ box.append(el('p','Tested on the underlying\'s 1-minute candles with the same code the live agent uses. Option time decay and implied volatility are not modelled, and audit checks such as events and VIX are not applied, so live results will differ.','chartnote'));
+ if(!quiet)box.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){if(!quiet)box.replaceChildren(el('p',e.message,'error'))}}
+$('btRun').addEventListener('click',async()=>{const k=$('btUnderlying').value;if(!k){$('btNote').textContent='Choose an underlying first.';return}
+ $('btRun').disabled=true;$('btNote').textContent='';try{const d=await request(`/api/v1/strategy/backtest?underlying=${encodeURIComponent(k)}&months=${$('btMonths').value}`,'POST');$('btNote').textContent=d.started?'Test started. It loads one month of candles at a time, so 6 months takes about a minute.':'A test for this underlying is already running.';runsSig='';loadOverview()}catch(e){$('btNote').textContent=e.message}finally{$('btRun').disabled=false}});
+
+/* ----- forward test ----- */
+let fwdSig='';
+async function loadForward(){try{const d=await request('/api/v1/strategy/forward');const sig=JSON.stringify([d.tracked,d.closed,d.open,d.totalR,d.totalPnlInr]);if(sig===fwdSig)return;fwdSig=sig;
+ const m=$('fwdMetrics');m.replaceChildren();
+ const inr=v=>v==null||!isFinite(v)?'—':(v<0?'-₹':'₹')+money(Math.abs(v));
+ for(const [k,v,c] of [['Recommendations followed',String(d.tracked),''],['Finished',String(d.closed),''],['Win rate',pct(d.winRatePct),''],['Average per trade',r2(d.avgR),tone(d.avgR)],['Total',r2(d.totalR),tone(d.totalR)],['Total after charges',d.pricedClosed?inr(d.totalPnlInr):'—',tone(d.totalPnlInr)],['Average after charges',d.pricedClosed?inr(d.avgPnlInr):'—',tone(d.avgPnlInr)]]){const b=el('div',null,'figure');b.append(el('small',k),el('div',v,'metric '+c));m.append(b)}
+ $('fwdProgress').textContent=d.closed<50?`${d.closed} of at least 50 finished recommendations needed before the numbers mean much.`:d.avgR>0?'Enough recommendations to judge, and the average is positive after the stop and target levels.':'Enough recommendations to judge, and the average is not positive. Do not trade this live.';
+ const b=$('fwdRows');b.replaceChildren();
+ for(const s of d.recent||[]){const tr=b.insertRow();cells(tr,[new Date(s.created).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}),s.symbol,s.direction,`${f2(s.underlyingStop)} / ${f2(s.underlyingTarget)}`,s.status==='OPEN'?'Running':s.outcome,s.status==='OPEN'||s.outcome==='Not observed'?'—':r2(s.r),s.pnlKnown?inr(s.pnlInr):'—'],[null,null,null,null,s.status==='OPEN'?'amber':'',s.status==='OPEN'?'':tone(s.r),s.pnlKnown?tone(s.pnlInr):''])}
+ const bs=$('fwdByStrategy');bs.replaceChildren();
+ for(const [k,g] of Object.entries(d.byStrategy||{})){const tr=bs.insertRow();cells(tr,[k,String(g.count),r2(g.totalR),inr(g.totalPnlInr)],[null,null,tone(g.totalR),tone(g.totalPnlInr)])}
+ if(!Object.keys(d.byStrategy||{}).length){const c=bs.insertRow().insertCell();c.colSpan=4;c.className='empty';c.textContent='Nothing finished yet.'}
+ if(!(d.recent||[]).length){const c=b.insertRow().insertCell();c.colSpan=7;c.className='empty';c.textContent='No recommendations followed yet. Every new recommendation is followed here, whether you approve it or not.'}
+}catch(e){$('fwdProgress').textContent='Forward test unavailable: '+e.message}}
+
+loadUnderlyings();loadOverview();loadForward();
+setInterval(loadOverview,5000);setInterval(loadForward,10000);setInterval(()=>{if(!unders.length)loadUnderlyings()},30000);
+})();
+</script>
+<script src="/mode.js"></script>
+<div id="localMlStatus" style="padding:8px;font-size:12px" aria-live="polite">Local ML: loading</div>
+<script>(function(){async function updateLocalMl(){try{const r=await fetch('/api/v1/strategy/local-ml',{cache:'no-store'});if(!r.ok)return;const d=await r.json();document.getElementById('localMlStatus').textContent='Local ML: '+d.status+' | '+(d.version||'')+' | samples '+(d.samples||0);}catch(e){document.getElementById('localMlStatus').textContent='Local ML: unavailable';}}updateLocalMl();setInterval(updateLocalMl,60000);})();</script></body></html>

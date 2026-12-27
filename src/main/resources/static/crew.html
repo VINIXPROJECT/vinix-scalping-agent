@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VINIX Crew: twelve agents, one trade at a time</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#0e141b;--deck:#141c26;--raised:#1a2431;--rule:#263342;--rule-strong:#35465a;--text:#e7edf4;--dim:#93a2b4;--buy:#3cc98c;--stop:#f06d7c;--caution:#e7b552;--info:#72a7ff;--focus:#9cc2ff;--ai:#b49cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--text);font:15px/1.5 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+a{color:var(--info)}h1,h2,h3{margin:0;font-weight:600;letter-spacing:-.01em}h2{font-size:17px}h3{font-size:14px;color:var(--dim);font-weight:500;margin:0 0 8px}p{margin:6px 0}
+.muted{color:var(--dim)}.wrap{max-width:1440px;margin:0 auto;padding:0 28px}
+button{font:inherit;font-size:14px;color:var(--text);background:var(--raised);border:1px solid var(--rule-strong);border-radius:7px;padding:8px 12px;min-height:38px;cursor:pointer;font-weight:500}
+button:hover:not(:disabled){border-color:#4d6380;background:#203043}button:disabled{opacity:.45;cursor:not-allowed}
+:is(button,a,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.danger{color:#ffc2c9;border-color:#6b3540;background:#2a1a20}.danger:hover:not(:disabled){background:#3a2129;border-color:#8c4351}
+.topbar{position:sticky;top:0;z-index:20;background:rgba(14,20,27,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
+.topbar .wrap{display:flex;align-items:center;gap:18px;min-height:64px;flex-wrap:wrap;padding-block:10px}
+.brand strong{font-size:20px;letter-spacing:.04em}.brand span{display:block;font-size:12px;color:var(--dim)}
+.grow{flex:1}
+main.wrap{padding-block:22px 60px}
+.crew{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;margin:14px 0 6px}
+.agent{background:var(--deck);border:1px solid var(--rule);border-top:3px solid var(--rule-strong);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-height:190px}
+.agent.find{border-top-color:var(--info)}.agent.ai{border-top-color:var(--ai)}.agent.rules{border-top-color:var(--stop)}.agent.learn{border-top-color:var(--caution)}.agent.desk{border-top-color:#0e8fa8}
+.agent h3{color:var(--text);font-size:16px;margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.agent .age{font-size:12px;color:var(--dim);font-weight:400}
+.agent .role{font-size:13px;color:var(--dim)}
+.agent .fact{font-size:13px;border-left:2px solid var(--rule-strong);padding-left:8px}
+.agent .last{font-size:13px}
+.agent.stale .age{color:var(--caution)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin:0 0 4px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.grid2{display:grid;grid-template-columns:minmax(260px,5fr) minmax(300px,7fr);gap:16px;margin-top:22px}
+.grid3{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+@media(max-width:900px){.grid2,.grid3{grid-template-columns:1fr}}
+.panel{background:var(--deck);border:1px solid var(--rule);border-radius:10px;padding:14px 16px}
+.list{display:flex;flex-direction:column;gap:6px;max-height:430px;overflow:auto}
+.trace{all:unset;box-sizing:border-box;cursor:pointer;display:block;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--raised)}
+.trace:hover{border-color:#4d6380}.trace[aria-pressed=true]{border-color:var(--focus);background:#1e2b3b}
+.trace:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.trace b{font-weight:600}.trace small{display:block;color:var(--dim)}
+.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--rule-strong);margin-left:6px;color:var(--dim)}
+.badge.good{color:#bff5dc;border-color:#2b7a5b;background:#12392d}.badge.bad{color:#ffc2c9;border-color:#6b3540;background:#2a1a20}.badge.mid{color:#f5dfae;border-color:#7a6430;background:#2b2412}
+.check{display:grid;grid-template-columns:28px 130px 1fr;gap:6px;align-items:start;padding:7px 0;border-bottom:1px solid var(--rule)}
+.check:last-child{border:0}.mark{font-weight:700;text-align:center}.OK{color:var(--buy)}.WARN{color:var(--caution)}.BLOCK{color:var(--stop)}.INFO{color:var(--dim)}
+.check .who{font-weight:600}.check .txt{font-size:14px;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--rule)}th{color:var(--dim);font-weight:500;font-size:12px}
+.lesson{padding:8px 0;border-bottom:1px solid var(--rule);font-size:14px}.lesson small{color:var(--dim);display:block}
+.killrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.empty{color:var(--dim);font-size:14px;padding:10px 0}
+</style>
+<link rel="stylesheet" href="/vinix.css"><link rel="stylesheet" href="/depth.css"><script src="/depth.js" defer></script><meta name="theme-color" content="#0d2145">
+<script>(()=>{const f=window.fetch;window.fetch=async(...a)=>{const r=await f(...a);if(r.status===401){try{const j=await r.clone().json();if(j&&j.loginRequired)location.replace('/login.html?next='+encodeURIComponent(location.pathname))}catch(e){}}return r}})();</script></head><body>
+<header class="topbar"><div class="wrap">
+ <div class="brand"><strong>VINIX Crew</strong><span>Seven agents and a five-member research desk take every trade from pick to journal</span></div>
+ <div class="grow"></div>
+ <a class="linkbtn" href="/chart.html" title="Live 5-minute candles, VWAP and EMAs, as the AI sees them">Live chart</a>
+ <a class="linkbtn" href="/index.html">Back to the dashboard</a>
+ <button class="danger" id="kill" title="No new orders; live orders off; all live arming and auto-trading off. Open positions stay.">Kill: stop new orders</button>
+ <button class="danger" id="exitAll" title="Also asks the broker to exit agent-owned positions">Kill and exit positions</button>
+</div></header>
+<main class="wrap">
+ <p id="killMsg" class="muted" role="status"></p>
+ <section id="crew3d" aria-label="The crew at work, in 3D"></section>
+ <div class="grid2">
+  <section class="panel" aria-labelledby="hTr"><h2 id="hTr">Recent candidates</h2><h3>Pick one to watch it walk through the crew and see why it was or was not taken</h3><div class="list" id="traces"></div></section>
+  <section class="panel" aria-labelledby="hWhy"><h2 id="hWhy">Why this trade?</h2><h3 id="whySub">Nothing selected yet</h3><div id="why"></div></section>
+ </div>
+
+ <div class="grid3">
+  <section class="panel" aria-labelledby="hLes"><h2 id="hLes">Chronicler's notebook</h2><h3>Skip filters switch on after 8 or more closed trades averaging -0.3R or worse in the same group</h3>
+   <div id="filters"></div><div id="lessons"></div></section>
+  <section class="panel" aria-labelledby="hAcc"><h2 id="hAcc">Are the AI's choices helping?</h2><h3>Trades it took against trades it skipped (the skipped ones are followed on paper)</h3>
+   <table><thead><tr><th>Decision</th><th>Closed</th><th>Win rate</th><th>Average R</th></tr></thead><tbody id="acc"></tbody></table><p id="accV" class="muted"></p>
+   <h3 style="margin-top:16px">Executioner: trailing stop</h3><p id="trl" class="muted">Loading…</p>
+   <h3 style="margin-top:16px">AI rule researcher</h3><p id="rsr" class="muted">Loading…</p></section>
+ </div>
+ <details class="fold panel crewfold"><summary>Every agent as a card</summary>
+ <div class="legend" aria-hidden="true"><span><i style="background:var(--info)"></i>Finds trades</span><span><i style="background:var(--ai)"></i>AI judgement</span><span><i style="background:var(--stop)"></i>Fixed rules in code</span><span><i style="background:var(--caution)"></i>Learning loop</span><span><i style="background:#0e8fa8"></i>Research desk</span></div>
+ <section class="crew" id="crew" aria-label="The seven agents"></section>
+ <h3 style="margin:18px 0 0">Research desk <span class="muted" style="font-weight:400">· wider analysis of every trade the Analyst would take. It can only skip or shrink a trade, never enlarge it.</span></h3>
+ <section class="crew" id="desk" aria-label="The research desk"></section>
+ <p id="newsLine" class="muted" role="status"></p>
+ <p class="muted">Guardian and the audit can veto. The Analyst can only skip, shrink or tighten a trade.</p>
+ </details>
+ <details class="fold panel crewfold"><summary>Evening stock ideas to Telegram</summary><div id="investBar"></div></details>
+</main>
+<script src="/crew3d.js"></script>
+<script>
+const $=id=>document.getElementById(id);let data=null,sel=null;
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
+function age(s){if(s==null)return'no activity yet';if(s<90)return s+' s ago';if(s<5400)return Math.round(s/60)+' min ago';return Math.round(s/3600)+' h ago'}
+function clock(t){try{return new Date(t).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'})}catch(e){return''}}
+function outcomeClass(o){return /^(Placed|Suggested)/.test(o)?'good':/^(Blocked|Skipped)/.test(o)?'bad':'mid'}
+const cards={};function renderAgents(){const box=$('crew'),dbox=$('desk');for(const a of data.agents){const cls='agent '+a.kind+(a.ageSeconds!=null&&a.ageSeconds>900?' stale':''),sig=[a.role,a.fact,a.last].join('|'),old=cards[a.name];
+ /* same text as before: only refresh the age, so an open card list does not move */
+ if(old&&old.sig===sig){old.c.className=cls;old.c.querySelector('.age').textContent=age(a.ageSeconds);continue}
+ const c=el('article',cls);
+ const h=el('h3',null,a.name);h.append(el('span','age',age(a.ageSeconds)));c.append(h,el('div','role',a.role));if(a.fact)c.append(el('div','fact',a.fact));c.append(el('div','last',a.last));if(old)old.c.replaceWith(c);else(a.kind==='desk'?dbox:box).append(c);cards[a.name]={c,sig}}
+ const n=data.news;$('newsLine').textContent=!n?'':!n.enabled?'News feeds are switched off (news.enabled=false).':'News feeds: '+(typeof n.feeds==='string'?n.feeds:Object.entries(n.feeds).map(([h,v])=>h+' '+v).join('; '))+(n.fetchedAt?'. Last read '+new Date(n.fetchedAt).toLocaleTimeString()+'.':'.')}
+function renderTraces(){const box=$('traces');box.replaceChildren();if(!data.traces.length){box.append(el('div','empty','No candidate yet. A candidate appears here whenever a rule fires on an index or stock the Scout is watching, whether it is taken, skipped or blocked.'));return}
+ if(sel&&!data.traces.some(t=>t.id===sel))sel=null;if(!sel)sel=data.traces[0].id;
+ for(const t of data.traces){const b=el('button','trace');b.type='button';b.setAttribute('aria-pressed',String(t.id===sel));const l=el('div');l.append(el('b',null,t.underlying),el('span','badge '+outcomeClass(t.outcome),t.outcome));b.append(l,el('small',null,clock(t.at)+' IST, '+t.contract));b.onclick=()=>{sel=t.id;renderTraces();renderWhy();window.crew3d&&crew3d.play(t)};box.append(b)}}
+function renderWhy(){const box=$('why');box.replaceChildren();const t=(data.traces||[]).find(x=>x.id===sel);if(!t){$('whySub').textContent='Nothing selected yet';return}
+ $('whySub').textContent=t.underlying+' · '+t.contract+' · '+t.outcome;const mk={OK:'✓',WARN:'!',BLOCK:'✕',INFO:'i'};
+ for(const s of t.steps){const r=el('div','check');r.append(el('span','mark '+s.verdict,mk[s.verdict]||'i'),el('span','who',s.agent),el('span','txt',s.text));r.querySelector('.mark').setAttribute('aria-label',s.verdict);box.append(r)}}
+function renderLessons(){const f=$('filters');f.replaceChildren();for(const x of data.filters||[]){const d=el('div','lesson');d.append(el('b',null,'Skip filter on: '),document.createTextNode(x.reason));f.append(d)}
+ const l=$('lessons');l.replaceChildren();if(!(data.lessons||[]).length&&!(data.filters||[]).length){l.append(el('div','empty','No lessons yet. After each closed trade (paper or live) the AI writes one short lesson here. Needs the AI trader on.'));return}
+ for(const x of data.lessons||[]){const d=el('div','lesson');d.append(document.createTextNode(x.text));d.append(el('small',null,x.underlying+' '+x.direction+', '+x.window+' IST, '+x.outcome+' ('+(x.r>=0?'+':'')+x.r.toFixed(2)+'R), '+x.kind));l.append(d)}}
+function renderAcc(){const b=$('acc');b.replaceChildren();const a=data.accuracy||{};for(const k of Object.keys(a)){if(k==='verdict')continue;const g=a[k],r=el('tr');for(const v of [k,g.trades,g.winRatePct+'%',(g.avgR>=0?'+':'')+g.avgR+'R'])r.append(el('td',null,String(v)));b.append(r)}$('accV').textContent=a.verdict||''}
+function renderTrl(){const t=data.trailing;if(!t){$('trl').textContent='Not available.';return}
+ const m=t.enabled?(t.proven?'ON for real trades: ':'Measured on paper only, not used on real trades yet: '):'Switched off in the settings. ';
+ $('trl').textContent=m+t.tracked+' of '+t.needed+' tracked trades'+(t.tracked?'; average '+(t.avgRTrail>=0?'+':'')+t.avgRTrail+'R with the trailing stop against '+(t.avgR>=0?'+':'')+t.avgR+'R without. It is used on real trades once it has at least '+t.needed+' trades and gains 0.05R or more.':'. After +1R the stop moves to your entry; after +1.5R it trails 0.5R behind the best price. It only ever moves in your favour.')}
+function renderRsr(){const r=data.researcher;if(!r){$('rsr').textContent='Not available.';return}const n=(r.rules||[]).length;$('rsr').textContent=r.totalTried+' rule(s) tried so far; '+n+' on paper or confirmed. '+(r.lastRunDay?'Last run '+r.lastRunDay+': '+(r.lastNote||''):'It runs after 15:40 on trading days, or from Strategy, Find a strategy.')}
+async function load(){try{const r=await fetch('/api/v1/crew');if(!r.ok)throw Error('HTTP '+r.status);data=await r.json();window.crew3d&&crew3d.update(data);renderAgents();renderTraces();renderWhy();renderLessons();renderAcc();renderTrl();renderRsr();
+ const k=data.kill||{};$('killMsg').textContent=k.halted?'The agent is halted (kill pressed or not started). Start the agent on the dashboard to resume.':(k.liveOrdersOn?'Live orders are ON.':'Live orders are off: everything is paper.')}catch(e){$('killMsg').textContent='Could not load the crew: '+e.message}}
+$('kill').onclick=async()=>{if(!confirm('Stop all new orders now, switch live orders off and disarm every live setting? Open positions stay open at the broker.'))return;try{const r=await fetch('/api/v1/crew/kill',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);await load();$('killMsg').textContent='Kill done: no new orders, live orders off. Open positions are still open: manage them in Upstox or use "Kill and exit positions".'}catch(e){$('killMsg').textContent='Kill failed: '+e.message}};
+$('exitAll').onclick=async()=>{if(!confirm('Stop all new orders AND ask the broker to exit agent-owned positions? Exit is not guaranteed: verify in Upstox. This also sets a persistent halt that needs review before live orders can be turned on again.'))return;try{await fetch('/api/v1/crew/kill',{method:'POST'});const r=await fetch('/api/v1/broker/execution/emergency',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);await load();$('killMsg').textContent='Emergency exit requested and everything stopped. Verify the positions in Upstox.'}catch(e){$('killMsg').textContent='Emergency exit failed: '+e.message}};
+load();setInterval(load,5000);
+</script><script>if(/[?&]embed=1/.test(location.search))document.documentElement.classList.add("embed")</script>
+<script src="/invest.js"></script>
+</body></html>

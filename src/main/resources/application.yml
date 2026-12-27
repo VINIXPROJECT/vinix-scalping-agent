@@ -1,0 +1,267 @@
+server:
+  address: 127.0.0.1
+  port: ${SERVER_PORT:8080}
+
+spring:
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true    # browser must re-check pages, so UI updates show without a hard refresh
+  datasource:
+    url: jdbc:h2:file:${H2_DATA_PATH:./data/agent}
+    username: sa
+    password: ""
+  application:
+    name: indian-options-scalping-agent
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+upstox:
+  base-url: https://api.upstox.com
+  client-id: ${UPSTOX_CLIENT_ID:}
+  client-secret: ${UPSTOX_CLIENT_SECRET:}
+  redirect-uri: ${UPSTOX_REDIRECT_URI:http://localhost:8080/api/v1/auth/upstox/callback}
+  access-token: ${UPSTOX_ACCESS_TOKEN:}
+  websocket-mode: full
+  reconnect-delay-ms: 5000
+
+agent:
+  mode: PAPER
+  approval-required: true
+  max-open-positions: 1
+  max-daily-trades: 5
+  max-daily-loss-percent: 1.0
+  max-risk-per-trade-percent: 0.5
+  max-spread-percent: 2.0
+  min-volume: 1
+  min-open-interest: 1
+  atm-strikes-each-side: 5
+  max-feed-age-seconds: 5
+  signal-cooldown-seconds: 60
+
+anthropic:
+  api-key: ${ANTHROPIC_API_KEY:}
+  analysis-model: ${ANTHROPIC_ANALYSIS_MODEL:claude-sonnet-5-6}   # short trade explanations on the dashboard
+  model: ${ANTHROPIC_MODEL:claude-opus-5-6}   # for the judge, the desk, the morning strategy, research and reports
+  fast-model: ${ANTHROPIC_FAST_MODEL:claude-sonnet-5-6}   # for the scalper, the exit watch and the other jobs where waiting costs money
+openai:
+  api-key: ${OPENAI_API_KEY:}
+  model: ${OPENAI_MODEL:gpt-4.1-mini}
+
+telegram:
+  token: ${TELEGRAM_BOT_TOKEN:}
+  chat-id: ${TELEGRAM_CHAT_ID:}
+
+# WhatsApp alerts to your own phone (suggestions, paused-for-today, rule switched off or back on).
+# Option A, CallMeBot (free): WHATSAPP_PHONE=919876543210 (country code, no +) and CALLMEBOT_APIKEY=<key from CallMeBot>.
+# Option B, Twilio: TWILIO_SID, TWILIO_TOKEN, WHATSAPP_PHONE (and TWILIO_FROM if you are not using the sandbox).
+# Set these as environment variables in IntelliJ, never in this file. WHATSAPP_PROVIDER: AUTO | CALLMEBOT | TWILIO | OFF.
+whatsapp:
+  provider: ${WHATSAPP_PROVIDER:AUTO}
+  phone: ${WHATSAPP_PHONE:}
+  callmebot-key: ${CALLMEBOT_APIKEY:}
+  twilio-sid: ${TWILIO_SID:}
+  twilio-token: ${TWILIO_TOKEN:}
+  twilio-from: ${TWILIO_FROM:whatsapp:+14155238886}
+
+# Dashboard PIN. With MARKETAI_PIN set (6+ characters) every page and API call needs a login, from any device.
+# Without it, only this computer can open the dashboard. Set it in IntelliJ's environment variables, never in this file.
+access:
+  pin: ${MARKETAI_PIN:}
+  session-hours: ${MARKETAI_SESSION_HOURS:12}
+
+# Rule guard: switches off an approved rule that stops working (it needs the finder to approve it again on fresh data).
+guard:
+  losing-streak: 4        # lost this many signals in a row
+  window-trades: 8        # ...or its last 8 signals
+  window-min-trades: 5    # (at least 5 of them)
+  window-min-r: -2.5      # add up to -2.5R or worse
+
+# Losing-streak pause: after this many closed app trades in a row all lose money, new suggestions and orders stop for the rest
+# of the day and the next trading day (09:15 resume) while an AI agent writes a post-mortem. 0 trades = off.
+safety:
+  loss-streak:
+    trades: ${MARKETAI_LOSS_STREAK_TRADES:3}
+    off-days: ${MARKETAI_LOSS_STREAK_OFF_DAYS:1}   # full trading days off after the day of the last loss
+
+ai:
+  analysis-provider: ${AI_ANALYSIS_PROVIDER:LOCAL}   # LOCAL disables language-model calls; CLAUDE / OPENAI / OLLAMA / AUTO optional
+  research-provider: ${AI_RESEARCH_PROVIDER:LOCAL}
+  trader:
+    provider: ${AI_TRADER_PROVIDER:LOCAL}   # LOCAL = Java paper agents; CLAUDE / OPENAI / AUTO opt into remote inference
+    idea-minutes: 20              # AI trader: how often it proposes its own trades (09:30-14:30); uses openai.api-key / openai.model
+    require-proof: ${AI_TRADER_PROOF:true}   # true = the AI judge and its own ideas place real orders only after 20 verified paper trades that made money; false = no proof needed
+  scalper:                       # AI scalper: the AI reads 1-minute EMA9/EMA21, DEMA, VWAP and price action and decides call buys on NIFTY, BANKNIFTY, SENSEX
+    enabled: ${AI_SCALPER:true}  # needs the AI mode to be Shadow or Live (Paper/Semi/Full all run it); orders only in Full with live orders on
+    min-confidence: 0.55         # the AI's own chance estimate must be at least this
+    cooldown-minutes: 3          # per index: at most one look this often
+    max-calls-per-day: 60        # AI looks per day, all indices together
+    max-trades-per-underlying: 4 # calls taken per index per day
+    max-open: 2                  # open AI scalps at once
+    look-every-candle: ${AI_SCALPER_EVERY_CANDLE:true}  # true = the AI looks at every new 5-minute candle (cooldown and daily cap still apply); false = only when an event such as a VWAP reclaim fires
+    explore: ${AI_SCALPER_EXPLORE:true}  # true = paper-evidence style: the AI takes a call when most evidence is in favour (confidence 0.55+); false = only when clearly in favour
+    wait: ${AI_SCALPER_WAIT:true}  # true = the AI may name a price level and wait 3-15 minutes for it instead of buying at once
+    rejection: ${AI_SCALPER_REJECTION:true}  # true = puts after a failed rise (paper only)
+    effort: ${AI_SCALPER_EFFORT:medium}  # how hard Claude thinks about a scalp: low, medium or high. After three answers of more than 25 seconds the app uses low for the rest of the day
+    answer-seconds: ${AI_SCALPER_ANSWER_SECONDS:30}  # longest wait for Claude; a later answer is not traded (10-75)
+    min-option-volume: 1000      # an option traded less than this (quantity) today is not offered to the AI scalper
+  local:                         # the free Java scalper (AI_TRADER_PROVIDER=LOCAL), paper only
+    model-dir: ${AI_LOCAL_MODEL_DIR:data/local-ml}   # trades.json and skipped.json for training; approved.json is a model you approved yourself
+    comparison-enabled: ${AI_LOCAL_COMPARISON:false}   # with AI_TRADER_PROVIDER=HYBRID: up to 3 paid Claude looks a day, followed on paper next to the local result
+  context:
+    minutes: ${AI_CONTEXT_MINUTES:30}   # context agent (shadow only): how often it labels the underlyings Go / Caution / Skip (09:20-14:30)
+  picker:
+    minutes: ${AI_PICKER_MINUTES:60}    # stock picker agent (shadow only): how often it ranks the best underlyings to focus on (09:25-14:00)
+  crew-brain:   # AI for Scout, Strategist and Hunter. It can only narrow: skip an underlying, sit a rule out, or look at one setup first.
+    mode: ${AI_CREW_BRAIN:SHADOW}   # starts in SHADOW (records only, as in Paper mode). The trading-mode switch makes it LIVE for Semi and Fully automatic
+    require-proof: ${AI_CREW_BRAIN_PROOF:true}   # true = its skips and picks change real trades only after 20 closed paper trades prove them; false = LIVE acts right away
+    minutes: ${AI_CREW_BRAIN_MINUTES:30}   # how often Scout and Strategist refresh their brief (09:25-14:30); sooner when an index moves 0.4%
+
+# Which strategies may place a REAL order BY THEMSELVES (com.marketai.strategy.StrategyApproval). Paper trades and orders you approve yourself are never stopped by this.
+approval:
+  required: ${STRATEGY_PROOF:true}   # false = no paper record needed (not recommended)
+  min-trades: 50              # verified, whole-lot paper trades of the same version (a fixed rule: on that same index)
+  min-trades-per-index: 15    # the AI scalper also needs this many on the index itself, in profit after charges
+  min-days: 10                # on at least this many different trading days
+  min-profit-factor: 1.3      # money won / money lost, after charges
+  max-drawdown-inr: 6000      # three times the daily loss limit
+
+ollama:
+  base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+  model: ${OLLAMA_MODEL:llama3.2}
+
+# The mode the app switches itself to after it starts: PAPER (no real orders) | SEMI (real orders, you approve each) | FULL (real orders by the agents).
+# Choosing a mode on the Crew page, or pressing Kill, cancels it. Set MARKETAI_START_MODE=PAPER to go back to starting on paper.
+trading:
+  start-mode: ${MARKETAI_START_MODE:PAPER}   # PAPER = no real orders after a restart. Set SEMI or FULL (env var or the mode card) when you want real trading
+
+autonomy:
+  scan-ms: 5000
+  max-expiry-days: 30
+  entry-tolerance: 0.005
+  rotation-seconds: 0          # how often the watched option contracts are re-chosen: 0 = adaptive (20 s when the market moves fast, 30, 60 normally, 120 when quiet), or a fixed number of seconds
+# Pre-trade audit gate (com.marketai.audit). Any BLOCK means no recommendation.
+audit:
+  events-file: ${AUDIT_EVENTS_FILE:./data/events.csv}
+  fundamentals-file: ${AUDIT_FUNDAMENTALS_FILE:./data/fundamentals.csv}
+  ban-list-url: https://nsearchives.nseindia.com/content/fo/fo_secban.csv
+  auto-dir: ${AUDIT_AUTO_DIR:./data/auto}   # generated by the NSE fetcher; manual files above override it
+  nse:
+    enabled: true                 # pull holidays, results dates, pledge, quarterly profit, auditor changes from nseindia.com
+    throttle-ms: 1200             # one request per 1.2 s; a full run takes several minutes
+    announcement-lookback-days: 120
+  vix-key: "NSE_INDEX|India VIX"
+  max-per-scan: 3                 # candidates audited per 5 s scan (best momentum first)
+  require-fundamentals: false     # true = BLOCK stock options that have no row in fundamentals.csv
+  stop-pct: 5                     # must match PaperController (entry x 0.95)
+  target-pct: 10                  # must match PaperController (entry x 1.10)
+  slippage-bps: 5
+  max-spread-pct: 2.0
+  warn-spread-pct: 1.0
+  max-candle-lag-seconds: 180
+  min-option-bars-today: 21
+  min-underlying-bars-today: 15
+  backtest-min-trades: 8
+  near-level-pct: 0.15            # within 0.15% of previous-day high/low = WARN
+  vix-warn-level: 22
+  vix-warn-change-pct: 6
+  vix-block-change-pct: 15
+  event-lookahead-days: 2
+  pledge-warn-pct: 25
+  pledge-block-pct: 50
+  max-cost-share: 0.35            # BLOCK if costs+slippage+spread exceed 35% of the target gain
+  min-net-rr: 1.2                 # BLOCK if net reward:risk after costs is below 1.2
+  move-ratio-block: 5.0           # BLOCK if the target needs > 5x the normal 5-minute range
+  time-stop-minutes: 30
+  square-off-minute: 915          # 15:15 IST, minutes after midnight (the same as strategy.square-off-minute)
+  cost:                           # verify against your broker's current charge list
+    brokerage-per-order: 20
+    stt-sell-pct: 0.15
+    exchange-pct: 0.03552
+    stamp-buy-pct: 0.003
+    gst-pct: 18
+
+# Strategy (com.marketai.strategy). Starting mode only: the dashboard switch (Strategy tab) overrides it and is remembered.
+# scalp = buy-only 1-minute scalping: index calls and stock shares (or stock calls);
+# orb = opening-range breakout, buy one option (default); debit-spread / credit-spread = same signal as a spread idea (advice only);
+# momentum = the old premium EMA/RSI rule. Live and history tests use the same breakout rule.
+strategy:
+  mode: orb
+  underlyings: "NSE_INDEX|Nifty 50,NSE_INDEX|Nifty Bank,BSE_INDEX|SENSEX"   # always watched; plus active stocks
+  max-stock-underlyings: 7
+  or-minutes: 15                  # opening range 09:15-09:30
+  breakout-buffer-atr: 0.10       # close must clear the range by 0.1x the normal 5-minute range
+  min-range-ratio: 0.15           # skip if the opening range is under 15% of a normal day's range
+  max-range-ratio: 0.90           # ...or over 90%
+  trend-filter: true              # breakout must agree with the 5-minute EMA9/EMA20
+  min-stop-atr: 0.5               # stop at least 0.5x the normal 5-minute range away
+  max-stop-atr: 2.0               # no trade if the breakout candle needs a wider stop
+  target-r: 2.0                   # target = 2x the risk
+  latest-entry-minute: 870        # no new entries after 14:30
+  time-stop-minutes: 60
+  square-off-minute: 915          # 15:15
+  max-chase-r: 0.3                # skip if price has already run 0.3R past the breakout close
+  min-delta: 0.40
+  max-delta: 0.60
+  max-spread-pct: 1.0
+  avoid-expiry-day: true
+  min-days-to-expiry: 2           # regular option trades use an expiry at least this many calendar days away (expiry-day cheap calls are separate)
+  expiry-day:                     # an index's own expiry day: its rules also run on PAPER with a cheap call (never suggested or ordered)
+    paper: true
+    max-premium: 20               # call ask at most INR 20, one lot, so a lot can never cost more than 20 x lot size
+    min-premium: 2
+    max-spread-pct: 5
+  premium-stop-buffer: 1.25       # backup premium stop-loss at Upstox = delta x risk x 1.25 below entry
+  spread:                         # debit-spread / credit-spread modes (advice only: the app never orders spreads)
+    long-min-delta: 0.40          # debit: bought leg delta range (closest to 0.5 wins)
+    long-max-delta: 0.60
+    short-min-delta: 0.20         # credit: sold leg delta range (closest to 0.30 wins)
+    short-max-delta: 0.40
+    credit-width-strikes: 2       # credit: hedge bought 2 strikes further out
+    max-leg-spread-pct: 3.0       # each leg's bid/ask spread (or at most INR 0.50)
+    max-debit-share: 0.75         # debit above 75% of the width: too expensive
+    min-credit-share: 0.20        # credit below 20% of the width: not worth the risk
+  scalp:                          # scalp mode: long only (buys calls and shares), 1-minute candles
+    start-minute: 565             # no scalps before 09:25 (opening noise)
+    latest-entry-minute: 885      # no new scalps after 14:45
+    breakout-bars: 5              # signal: close above the high of the previous 5 one-minute candles
+    ema-fast: 9                   # ...with 1-minute EMA9 above EMA21
+    ema-slow: 21
+    max-extension-atr: 3.0        # ...above VWAP, but not more than 3x the normal 1-minute range above it
+    min-volume-ratio: 1.5         # stocks: breakout candle volume at least 1.5x the last 20 candles' average
+    atr-bars: 14
+    min-stop-atr: 0.8             # stop below the 5-minute base, 0.8-2.5x the normal 1-minute range away
+    max-stop-atr: 2.5
+    target-r: 1.5                 # target = 1.5x the risk
+    time-stop-minutes: 15         # a scalp that has not worked in 15 minutes is closed
+    valid-seconds: 120            # the signal can be acted on for 2 minutes after its candle closes
+    max-per-underlying: 3         # scalps per underlying per day
+    v2: ${SCALP_V2:false}         # true = the revised scalp rule (5-min trend, strong breakout candle, EMA-based stretch limit). Keep false until the Strategy tab's history test favours it
+    min-delta: 0.45               # calls bought in scalp mode
+    max-delta: 0.65
+    stock-instrument: auto        # stocks: auto = a call if one lot fits your risk, otherwise the shares; call; shares
+  finder:                         # strategy finder ("Auto: best tested"): indices above plus these F&O stocks
+    stocks: "RELIANCE,HDFCBANK,ICICIBANK,SBIN,INFY,TCS,AXISBANK,KOTAKBANK,BHARTIARTL,LT,ITC,BAJFINANCE,MARUTI,M&M,SUNPHARMA,HINDUNILVR,ASIANPAINT,TITAN,ULTRACEMCO,NTPC,POWERGRID,ONGC,COALINDIA,TATASTEEL,JSWSTEEL,HCLTECH,WIPRO,TECHM,BAJAJFINSV,ADANIPORTS,HINDALCO,GRASIM,DRREDDY,CIPLA,EICHERMOT,HEROMOTOCO,BPCL,INDUSINDBK,TRENT,BANKBARODA"
+  backtest:
+    months: 6                     # automatic test length (1-minute data from Jan 2022)
+    min-trades: 30                # fewer trades than this = not proven (WARN)
+    cost-per-lot: 60              # INR charges per round trip per lot
+    slippage-pct: 0.005           # per side, % of the underlying price
+
+# Stock ideas agent (v56): scans all NSE stocks after the close and sends only AI-approved ideas to Telegram. It never places orders.
+invest:
+  enabled: ${INVEST_ENABLED:false}   # off to save Claude costs; true = scan once every weekday after 16:30
+  penny-max-price: 50          # INR: what counts as a penny stock
+  min-confidence: 70           # the AI must rate BUY with at least this confidence
+  max-ideas-per-day: 6
+  max-ai-calls-per-day: 40     # web-search research calls
+  repeat-days: 14              # the same stock is not sent again within this many days
+
+login-reminder:   # trading mornings: when Upstox is not logged in, open the login page on this PC and send a Telegram message (you still enter your own OTP or PIN)
+  enabled: ${LOGIN_REMINDER:true}
+  open-browser: ${LOGIN_REMINDER_OPEN_BROWSER:true}

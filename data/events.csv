@@ -1,0 +1,11 @@
+# Event calendar for the pre-trade audit. Edit while the app runs; it reloads automatically.
+# date,scope,type,severity,note
+#   scope:    ALL | INDEX | STOCK | a symbol (NIFTY, BANKNIFTY, SENSEX, RELIANCE, ...)
+#   severity: BLOCK or WARN. Blank = BLOCK for RESULTS, WARN for everything else.
+#   On the event day the severity applies; in the days before (event-lookahead-days) it is a WARN.
+# Holidays and F&O results dates are pulled automatically into data/auto/events.csv. Add here what NSE does not publish.
+# Example rows (placeholders):
+# 2027-01-15,INFY,RESULTS,,Q3 FY27 board meeting
+# 2027-02-01,ALL,BUDGET,BLOCK,Union Budget (uncomment once the date is announced)
+date,scope,type,severity,note
+2027-02-05,ALL,RBI_POLICY,WARN,RBI MPC meeting 3-5 Feb 2027 (decision expected on the final day; confirm on rbi.org.in)

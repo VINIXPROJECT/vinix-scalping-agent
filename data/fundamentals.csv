@@ -1,0 +1,10 @@
+# MANUAL OVERRIDES for company fundamentals. data/auto/fundamentals.csv is pulled from NSE automatically;
+# a row here for the same symbol replaces the generated row. Use it for auditor opinions (not pulled) and corrections.
+# quarterPatCr / prevQuarterPatCr: net profit in INR crore (negative = loss)
+# yoyPatChangePct: profit change vs same quarter last year, in %
+# auditorOpinion: UNQUALIFIED | QUALIFIED | ADVERSE | DISCLAIMER  (anything but UNQUALIFIED = BLOCK)
+# auditorChange:  NONE | CHANGED (WARN) | RESIGNED (BLOCK)
+# promoterPledgePct: % of promoter holding pledged (>=25 WARN, >=50 BLOCK)
+# Example row (values are made up, replace with figures from the company's filings):
+# EXAMPLECO,2026-11-10,1250.5,1180.2,12.4,UNQUALIFIED,NONE,0,Q2 FY27 results
+symbol,asOf,quarterPatCr,prevQuarterPatCr,yoyPatChangePct,auditorOpinion,auditorChange,promoterPledgePct,notes
