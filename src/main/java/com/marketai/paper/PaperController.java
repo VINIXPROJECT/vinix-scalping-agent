@@ -44,6 +44,10 @@ public class PaperController {
         public double entry, stop, target, pnl, exit;
         public int quantity;
         public String analysis;
+        /** Saved when the suggestion is made: the risk checks' decision, the free money, and whether it was meant as a real order. */
+        public String riskStatus, riskReason, intent; public Double capitalAtEntry;
+        /** What was suggested; entry and quantity above become the broker's fill once there is one. */
+        public double plannedEntry; public int plannedQuantity;
         public String rejectionReason;
         public Instant created=Instant.now();
         public String reason="Manual live quote candidate; not a validated strategy signal";
@@ -88,6 +92,9 @@ public class PaperController {
     private volatile java.util.function.Supplier<String> pauseSource=()->null;
     /** Another part of the app (the losing-streak pause) can switch new suggestions and approvals off; it returns the reason, or null. */
     public void setPauseSource(java.util.function.Supplier<String> source){pauseSource=source==null?()->null:source;}
+    /** Every app trade of now, as last updated; and the money not tied up in open ones. Reads only: nothing is refreshed or saved. */
+    public synchronized List<Trade> current(){return List.copyOf(trades.values());}
+    public synchronized double freeCapital(){double used=0;for(Trade t:trades.values())if("OPEN".equals(t.status)||"BROKER_SUBMITTED".equals(t.status))used+=t.entry*t.quantity;return limits.capital()-used;}
     /** Closed app trades, with their final P&L from the broker fills. */
     public synchronized List<Trade> closedTrades(){sync();var out=new ArrayList<Trade>();for(Trade t:trades.values())if("CLOSED".equals(t.status)&&t.closed!=null)out.add(t);return out;}
     public synchronized Map<String,Object> dayStop(){rollover();sync();
@@ -166,20 +173,25 @@ public class PaperController {
     @GetMapping("/affordability") public synchronized Map<String,LotSizing.Budget> budgets(){return affordability();}
     private Map<String,OptionInstrument> contracts(){var result=new LinkedHashMap<String,OptionInstrument>(); for(String key:instruments.keySet())result.put(key,instruments.get(key));return result;}
     public synchronized void annotate(UUID id,String reason,String analysis){Trade t=trades.get(id);if(t!=null){t.reason=reason;t.analysis=analysis;persist();}}
-    @PostMapping("/candidate") public synchronized Trade candidate(@RequestParam(name="instrument") String instrument){rollover(); refreshQuotes(); expire(); if(execution.busy()||halted||!com.marketai.autonomy.UniverseScanner.session()||!liquid(instrument))throw bad("Live recommendations halted or quote unavailable"); if((boolean)dayStop().get("paused")) throw bad("Daily risk limit reached"); if(!prices.containsKey(instrument)||instruments.get(instrument).expiryDate().isBefore(day)) throw bad("Unknown or stale live instrument"); if(trades.values().stream().anyMatch(t->t.status.equals("PENDING")||t.status.equals("OPEN"))) throw bad("Resolve existing candidate or position first"); Trade t=new Trade(); t.instrument=instrument; t.contract=instruments.get(instrument); t.entry=prices.get(instrument); t.stop=round(t.entry*.95); t.target=round(t.entry*1.10); var budget=LotSizing.budget(t.entry,t.contract.lotSize(),limits.capital(),availableRisk()); t.quantity=budget.quantity(); if(t.quantity<1) throw bad("Cannot fund one lot: required risk INR "+budget.riskPerLot()+", available INR "+budget.availableRisk()+", capital per lot INR "+budget.capitalPerLot()+", conservative maximum premium INR "+budget.maximumPremium()); trades.put(t.id,t); persist(); return t;}
+    @PostMapping("/candidate") public synchronized Trade candidate(@RequestParam(name="instrument") String instrument){rollover(); refreshQuotes(); expire(); if(execution.busy()||halted||!com.marketai.autonomy.UniverseScanner.session()||!liquid(instrument))throw bad("Live recommendations halted or quote unavailable"); if((boolean)dayStop().get("paused")) throw bad("Daily risk limit reached"); if(!prices.containsKey(instrument)||instruments.get(instrument).expiryDate().isBefore(day)) throw bad("Unknown or stale live instrument"); if(trades.values().stream().anyMatch(t->t.status.equals("PENDING")||t.status.equals("OPEN"))) throw bad("Resolve existing candidate or position first"); Trade t=new Trade(); t.instrument=instrument; t.contract=instruments.get(instrument); t.entry=prices.get(instrument); t.stop=round(t.entry*.95); t.target=round(t.entry*1.10); var budget=LotSizing.budget(t.entry,t.contract.lotSize(),limits.capital(),availableRisk()); t.quantity=budget.quantity(); if(t.quantity<1) throw bad("Cannot fund one lot: required risk INR "+budget.riskPerLot()+", available INR "+budget.availableRisk()+", capital per lot INR "+budget.capitalPerLot()+", conservative maximum premium INR "+budget.maximumPremium()); t.intent=liveOrdersOn()?"LIVE":"PAPER";t.capitalAtEntry=freeCapital();t.plannedEntry=t.entry;t.plannedQuantity=t.quantity; trades.put(t.id,t); persist(); return t;}
     /** Strategy candidate: same safety checks as candidate(), but stop, target and size come from the plan. */
     public synchronized Trade candidate(Plan p){rollover(); refreshQuotes(); expire(); String instrument=p.instrument(); if(execution.busy()||halted||!com.marketai.autonomy.UniverseScanner.session()||!liquid(instrument))throw bad("Live recommendations halted or quote unavailable"); if((boolean)dayStop().get("paused")) throw bad("Daily risk limit reached"); if(!prices.containsKey(instrument)||instruments.get(instrument).expiryDate().isBefore(day)) throw bad("Unknown or stale live instrument"); if(trades.values().stream().anyMatch(t->t.status.equals("PENDING")||t.status.equals("OPEN"))) throw bad("Resolve existing candidate or position first");
         double entry=prices.get(instrument); if(!(p.stop()>0)||p.stop()>=entry||p.target()<=entry)throw bad("Plan levels no longer valid at the current ask "+entry);
         var c=instruments.get(instrument); int allowed=LotSizing.quantity(entry,p.stop(),c.lotSize(),limits.capital(),availableRisk()); int qty=Math.min(p.quantity(),allowed); if(qty<1)throw bad("Cannot fund one lot within risk limits at the current ask");
         Trade t=new Trade(); t.instrument=instrument; t.contract=c; t.entry=entry; t.stop=p.stop(); t.target=p.target(); t.quantity=qty;
         t.setup=p.setup(); t.direction=p.direction(); t.underlyingKey=p.underlyingKey(); t.underlyingSymbol=p.underlyingSymbol(); t.underlyingEntry=p.underlyingEntry(); t.underlyingStop=p.underlyingStop(); t.underlyingTarget=p.underlyingTarget(); t.timeStop=p.timeStop();
+        t.intent=liveOrdersOn()?"LIVE":"PAPER";t.capitalAtEntry=freeCapital();t.plannedEntry=entry;t.plannedQuantity=qty;
         trades.put(t.id,t); persist(); return t;}
+    /** The decision of the pre-trade audit for this suggestion; written once by the agent that asked for it. */
+    public synchronized void risk(UUID id,String status,String reason){Trade t=trades.get(id);if(t==null)return;t.riskStatus=status;t.riskReason=reason;persist();}
     @PostMapping("/{id}/approve") public synchronized Trade approve(@PathVariable(name="id") UUID id){
         String streakReason=pauseSource.get(); if(streakReason!=null)throw bad("Paused: "+streakReason); Trade t=pending(id); if(halted||!liquid(t.instrument))throw bad("Halted or quote unavailable");
         if(!t.instrument.startsWith("NSE_FO|")&&!t.instrument.startsWith("NSE_EQ|"))throw bad("Live orders are only enabled for NSE options and NSE shares. If you agree with this SENSEX/BSE recommendation, place it yourself in Upstox.");
         revalidate(t); // the price may have moved since the suggestion was made
+        if(t.target>0&&t.entry>0){var pv=preview(com.marketai.audit.CostModel.forKey(t.instrument),t.entry,t.stop,t.target,t.quantity);if(((Number)pv.get("netIfTarget")).doubleValue()<=0)throw bad("Charges would eat the whole gain at the target: not ordering");}
+        if(t.entry*t.quantity>freeCapital()+0.01)throw bad("Not enough free capital for this trade: not ordering");
         var exits=t.underlyingKey==null?com.marketai.broker.ExecutionLedger.ExitPlan.legacy():new com.marketai.broker.ExecutionLedger.ExitPlan(t.stop/t.entry,t.target/t.entry,t.underlyingKey,t.direction,t.underlyingStop,t.underlyingTarget,t.timeStop==null?0:t.timeStop.toEpochMilli());
-        try {execution.buy(id.toString(),t.instrument,t.quantity,t.contract.lotSize(),t.entry,t.contract.tickSize(),exits);} catch(IllegalStateException e){throw bad(e.getMessage());} t.status="BROKER_SUBMITTED";count++;persist();return t;
+        try {execution.buy(id.toString(),t.instrument,t.quantity,t.contract.lotSize(),t.entry,t.contract.tickSize(),exits);} catch(IllegalStateException e){throw bad(e.getMessage());} t.status="BROKER_SUBMITTED";t.intent="LIVE";count++;persist();return t;
     }
     /** What a pending suggestion would earn or lose after charges: at the target, and at the stop-loss (buying and selling at those prices). Pure. */
     private static double r2(double v){return Math.round(v*100.0)/100.0;}

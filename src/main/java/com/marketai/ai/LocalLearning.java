@@ -62,6 +62,54 @@ public class LocalLearning {
     public static final List<String> EXTRA = List.of("spreadPct", "premium1m", "ivPercentile", "volumeLots", "depthLots", "minuteOfDay", "daysToExpiry", "vwapDistance", "emaSlope", "ruleScore");
     static final int KEEP_SKIPPED = 20000;
 
+    // ---- the VWAP and EMA test rules learn on their own: own folder, own trades, own model. Nothing of the normal scalper's data or model is touched.
+    public static final String LAB = "lab-features-v1";
+    /** After the 11 basic numbers and EXTRA: order flow and the EMA and VWAP picture at the entry. The order is part of the schema. */
+    public static final List<String> FLOW = List.of("flowAgree", "futDelta5m", "zoneBehind", "zoneAhead", "ctxVwap", "ctxEma");
+    record Lab(String folder, String strategy, String version) {}
+    static final List<Lab> LABS = List.of(new Lab("vwap", AiTrader.LAB_VWAP, com.marketai.signal.SignalDesk.VWAP_VERSION), new Lab("ema", AiTrader.LAB_EMA, com.marketai.signal.SignalDesk.EMA_VERSION));
+    private final Map<String, Model> labModels = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile List<Map<String, Object>> labStatus = List.of();
+
+    static double[] labVector(Map<String, Double> facts, String symbol, String direction, String regime, String family) {
+        double[] a = vector(V2, facts, symbol, direction, regime, family), x = Arrays.copyOf(a, a.length + FLOW.size());
+        for (int i = 0; i < FLOW.size(); i++) x[a.length + i] = facts.getOrDefault(FLOW.get(i), Double.NaN); return x;
+    }
+    /** The approved model of this one test rule, or null. Its answer is written on the paper trade and compared later; it allows and blocks nothing. */
+    public Prediction estimateFor(String strategy, Map<String, Double> facts, String symbol, String direction, String regime, String family) {
+        var m = labModels.get(strategy); if (m == null || facts == null) return null;
+        try { return predict(m, labVector(facts, symbol, direction, regime, family)); } catch (RuntimeException e) { return null; }
+    }
+    private void exportLabs(List<ShadowTracker.Shadow> closed) {
+        var out = new ArrayList<Map<String, Object>>();
+        for (var lab : LABS) {
+            var m = new LinkedHashMap<String, Object>(); m.put("name", lab.folder()); m.put("strategy", lab.strategy()); m.put("ruleVersion", lab.version()); String note; int n = 0; long days = 0; labModels.remove(lab.strategy());
+            try {
+                Path folder = dir.resolve(lab.folder()); Files.createDirectories(folder); var rows = new ArrayList<Map<String, Object>>();
+                for (var s : closed) {
+                    if (!lab.strategy().equals(s.strategy) || !lab.version().equals(s.version) || s.facts == null || s.id == null || s.created == null || s.closed == null || !ShadowTracker.verified(s) || s.borrowedPremium || ShadowTracker.overBudget(s)) continue;
+                    Double net = ShadowTracker.netInr(s); double risk = (s.entry - s.premiumStop) * s.quantity; if (net == null || !(risk > 0) || !Double.isFinite(net / risk)) continue;
+                    var x = new ArrayList<Double>(); for (double v : features(s.facts, s.underlyingSymbol, s.direction, s.regime, s.family)) x.add(Double.isFinite(v) ? v : null);
+                    var row = row(s.id.toString(), s.created, s.closed, x, s.facts, net / risk, s.family, s.regime, s.underlyingSymbol, s.direction); var flow = new ArrayList<Double>();
+                    for (String k : FLOW) { Double v = s.facts.get(k); flow.add(v == null || !Double.isFinite(v) ? null : v); } row.put("flow", flow); rows.add(row);
+                }
+                write(folder.resolve("trades.json"), rows); n = rows.size(); days = rows.stream().map(r -> r.get("created").toString().substring(0, 10)).distinct().count(); note = n < 200 || days < 20 ? "Collecting trades" : "Enough trades: training can start";
+                Path approved = folder.resolve("approved.json");
+                if (Files.exists(approved)) { var model = labModel(json.readValue(approved.toFile(), Model.class)); labModels.put(lab.strategy(), model); m.put("model", model.version()); note = "Approved model gives its opinion, paper only"; }
+            } catch (Exception e) { note = "Problem: " + e.getMessage(); }
+            m.put("trades", n); m.put("days", days); m.put("tradesNeeded", 200); m.put("daysNeeded", 20); m.put("note", note); out.add(m);
+        }
+        labStatus = List.copyOf(out);
+    }
+    /** Stricter than the normal model: it must be of this schema and have passed its own test. */
+    static Model labModel(Model m) {
+        int width = 11 + EXTRA.size() + FLOW.size();
+        if (!LAB.equals(m.schema()) || m.samples() < 200 || m.trees() == null || m.trees().isEmpty() || !(m.winR() > 0) || !(m.lossR() > 0)) throw new IllegalArgumentException("approved.json is not a valid model for this rule");
+        if (m.validation() == null || !Boolean.TRUE.equals(m.validation().get("passesScreen"))) throw new IllegalArgumentException("approved.json did not pass its test");
+        for (var tree : m.trees()) for (var n : tree) if (n.feature() >= width) throw new IllegalArgumentException("approved.json reads a fact that does not exist");
+        var p = predict(m, new double[width]); if (!Double.isFinite(p.expectedR()) || !Double.isFinite(p.probability())) throw new IllegalArgumentException("approved.json gives no usable answer"); return m;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.marketai.strategy.SkipTracker skips;
 
@@ -283,6 +331,14 @@ public class LocalLearning {
      * Learning engine status.
      * Can be exposed through the existing dashboard API.
      */
+    /** The last line of the training history the Python script writes, or null. */
+    public Map<?, ?> newestCandidate() {
+        try {
+            var f = dir.resolve("history.json"); if (!Files.exists(f)) return null;
+            var l = json.readValue(f.toFile(), List.class); return l.isEmpty() ? null : (Map<?, ?>) l.get(l.size() - 1);
+        } catch (Exception e) { return null; }
+    }
+
     public Map<String, Object> status() {
 
         var m = model;
@@ -302,6 +358,7 @@ public class LocalLearning {
                 m == null ? 0 : m.samples()
         );
 
+        result.put("strategies", labStatus);
         result.put("exportedTrades", exportedTrades);
         result.put("scannedTrades", scannedTrades);
         result.put("excludedTrades", excludedTrades);
@@ -444,6 +501,7 @@ public class LocalLearning {
             write(output, rows);
             tradingDays = (int) rows.stream().map(x -> x.get("created").toString().substring(0, 10)).distinct().count();
             exportSkipped();
+            exportLabs(closedTrades);
 
             scannedTrades = scanned;
             excludedTrades = excluded;

@@ -65,6 +65,9 @@ public class ExecutionQualityMonitor {
         return ("BUY".equals(f.side) ? f.paid - f.expected : f.expected - f.paid) / f.expected * 100;
     }
 
+    /** The price each order was expected to get when it was sent, by its tag. */
+    public synchronized Map<String, Double> expected() { var m = new HashMap<String, Double>(); for (var f : items) if (f.expected > 0) m.put(f.tag, f.expected); return m; }
+
     /** Why new automatic orders should wait today, or null. */
     public synchronized String blocker() { return blocker(items, LocalDate.now(IST).toString()); }
 

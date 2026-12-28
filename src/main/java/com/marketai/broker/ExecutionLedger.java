@@ -64,6 +64,9 @@ public class ExecutionLedger {
  private boolean terminal(Order o){return Set.of("complete","cancelled","rejected").contains(o.status());}
  public static boolean terminalStatus(String status){return Set.of("complete","cancelled","rejected").contains(status);}
  /** Broker orders placed for one recommendation (by its id), for the dashboard's trade status. */
+ /** Read only, for the notification centre. */
+ public synchronized List<Order> allOrders(){return List.copyOf(orders);}
+ public synchronized Map<String,Double> underlyingStops(){var m=new HashMap<String,Double>();plans.forEach((k,p)->{if(p!=null&&p.underlyingKey()!=null)m.put(k,p.underlyingStop());});return m;}
  public synchronized List<Order> ordersFor(String candidate){return orders.stream().filter(o->o.candidate().equals(candidate)).toList();}
  private int remaining(String key){return orders.stream().filter(o->o.instrument().equals(key)).mapToInt(o->o.side().equals("BUY")?o.filled():-o.filled()).sum();}
  public synchronized Set<String> protectedKeys(){var out=new HashSet<String>();for(var o:orders)if(!terminal(o)||remaining(o.instrument())!=0)out.add(o.instrument());return out;}

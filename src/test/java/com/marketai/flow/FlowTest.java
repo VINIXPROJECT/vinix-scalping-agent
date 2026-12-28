@@ -77,14 +77,14 @@ class FlowTest {
         var x = new FlowRecord.Item(); x.buy = true; x.entry = 1000; x.stop = 990; x.target = 1015;
         assertFalse(FlowRecord.step(x, 1005, at(11, 0, 0))); assertTrue(FlowRecord.step(x, 1016, at(11, 1, 0))); assertEquals("TARGET", x.outcome); assertEquals(1.45, x.netPct, 1e-9); assertEquals(1.45, x.netR, 1e-9);
         var y = new FlowRecord.Item(); y.buy = true; y.entry = 1000; y.stop = 990; y.target = 1015; FlowRecord.step(y, 985, at(11, 0, 0)); assertEquals(-1.55, y.netPct, 1e-9, "a jump past the stop costs the full jump");
-        var rec = new FlowRecord(new com.marketai.phase4.Journal(null, null), new MarketTickService(new CandleAggregator()));
+        var rec = new FlowRecord(new com.marketai.phase4.NoJournal(), new MarketTickService(new CandleAggregator()));
         var idea = new FlowBoard.Idea("NSE_EQ|X", "X", true, 1000, 995, 999, 993, 1010, 4, 5, 80, 90, "", at(11, 0, 0));
         rec.add(List.of(idea), at(11, 0, 0)); rec.add(List.of(idea), at(11, 1, 0)); assertEquals(1L, rec.summary().get("open"), "one open idea per stock");
         rec.follow(at(9, 0, 0).plusSeconds(86400)); assertEquals(0, rec.summary().get("finished"), "without a price at the close there is no result");
     }
 
     @Test void thePictureOfTheDayKeepsGapsAndStartsFreshEachDay() {
-        var d = new DayPaths(new com.marketai.phase4.Journal(null, null)); d.add(Map.of("X", 1.0), at(9, 16, 0)); d.add(Map.of("X", 1.234), at(9, 25, 0)); d.add(Map.of("X", 9.0), at(15, 31, 0));
+        var d = new DayPaths(new com.marketai.phase4.NoJournal()); d.add(Map.of("X", 1.0), at(9, 16, 0)); d.add(Map.of("X", 1.234), at(9, 25, 0)); d.add(Map.of("X", 9.0), at(15, 31, 0));
         assertEquals(Map.of("X", Arrays.asList(1.0, null, null, 1.23)), d.view().get("paths")); d.add(Map.of("Y", 2.0), at(9, 16, 0).plusSeconds(86400)); assertEquals(Map.of("Y", List.of(2.0)), d.view().get("paths"));
     }
 

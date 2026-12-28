@@ -58,12 +58,14 @@ public class AiTrader {
     public static final String WATCH_PREFIX = "Watch: ", TIER2_PREFIX = "Second tier: ", EXPIRY_PREFIX = "Expiry day: ", EXPIRY_LIVE_PREFIX = "Expiry live: ", FILTERED_PREFIX = "Filtered: ", CREW_SKIP_PREFIX = "Crew AI skip: ", CREW_PICK_PREFIX = "Crew AI pick: ", CREW_PASSED_PREFIX = "Crew AI passed over: ";
     /** What Claude would have bought on a snapshot the local scalper also judged (AI_TRADER_PROVIDER=HYBRID with the comparison on). Followed on paper, scored in pairs, never counted as a trade. */
     public static final String COMPARE = "Compare: Claude scalp";
+    /** Paper tests of new rules (signal/SignalDesk): each has its own record and is left out of every other count. */
+    public static final String LAB_PREFIX = "Lab: ", LAB_VWAP = LAB_PREFIX + "VWAP scalp", LAB_EMA = LAB_PREFIX + "EMA crossover";
     /** The second paper scalper (flow/FlowScalper): same rules plus order flow. Compared with the first one in a table of its own, left out of every other count. */
     public static final String FLOW_SCALP = "Order-flow scalp (test)";
     /** Paper-only labels: the AI's own ideas and the untested watch / second-tier rules. They never count toward live trading or the rule guard. */
     public static boolean isIdea(String strategy) {
         return IDEA.equals(strategy) || BIG.equals(strategy) || SCALP.equals(strategy) || SCALP_BIG.equals(strategy)
-                || (strategy != null && (strategy.startsWith(WATCH_PREFIX) || strategy.startsWith(TIER2_PREFIX) || strategy.startsWith(EXPIRY_PREFIX) || strategy.startsWith(EXPIRY_LIVE_PREFIX) || strategy.startsWith(FILTERED_PREFIX) || strategy.startsWith(CREW_SKIP_PREFIX) || strategy.startsWith(CREW_PICK_PREFIX) || strategy.startsWith(CREW_PASSED_PREFIX) || strategy.equals(COMPARE) || strategy.equals(FLOW_SCALP)));
+                || (strategy != null && (strategy.startsWith(WATCH_PREFIX) || strategy.startsWith(TIER2_PREFIX) || strategy.startsWith(EXPIRY_PREFIX) || strategy.startsWith(EXPIRY_LIVE_PREFIX) || strategy.startsWith(FILTERED_PREFIX) || strategy.startsWith(CREW_SKIP_PREFIX) || strategy.startsWith(CREW_PICK_PREFIX) || strategy.startsWith(CREW_PASSED_PREFIX) || strategy.equals(COMPARE) || strategy.equals(FLOW_SCALP) || strategy.startsWith(LAB_PREFIX)));
     }
     public static final int MIN_SHADOW_TRADES = 20;
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");

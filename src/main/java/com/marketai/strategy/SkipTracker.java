@@ -107,6 +107,9 @@ public class SkipTracker {
 
     private void save() { try { journal.save(KEY, new Snapshot(List.copyOf(items))); } catch (RuntimeException ignored) { } }
 
+    /** Looks from this day on, oldest first. Read only. */
+    public synchronized List<Look> since(java.time.LocalDate day) { return items.stream().filter(l -> l.at != null && !com.marketai.audit.Candles.day(l.at).isBefore(day)).toList(); }
+
     public synchronized void record(Look l) {
         if (l == null || l.at == null) return;
         items.add(l);

@@ -82,13 +82,20 @@ public class ShadowTracker {
         /** Local scalper: evidence counted by the rules (0-100, not a chance of winning), and separately what a trained model said, when there was one. */
         public Double ruleScore, mlProbability, mlExpectedR;
         public String mlVersion;
+        /** What the risk checks said when it was taken (see RISK_*), their reason, the money that was free at that moment, and whether a real order was meant ("LIVE") or not ("PAPER", "SHADOW"). Null for older trades: not recorded. */
+        public String riskStatus, riskReason, intent;
+        public Double capitalAtEntry;
+        /** One lot was above the risk limit: an experiment that could not have been a trade. Kept apart from every normal result. */
+        public boolean overBudget;
+        /** Why it was taken, in words; null for older trades. */
+        public String why;
         /** Set when the other side of a Claude/local comparison chose not to trade ("SKIP"). */
         public String pairOther;
     }
 
     /** Copies followed only to score Scout, Strategist and Hunter (see AgentScore). The same setup is usually a trade of its own too, so they are left out of every other count. */
     public static boolean isCrewCopy(String strategy) {
-        return strategy != null && (strategy.startsWith(com.marketai.ai.AiTrader.CREW_SKIP_PREFIX) || strategy.startsWith(com.marketai.ai.AiTrader.CREW_PICK_PREFIX) || strategy.startsWith(com.marketai.ai.AiTrader.CREW_PASSED_PREFIX) || strategy.equals(com.marketai.ai.AiTrader.COMPARE) || strategy.equals(com.marketai.ai.AiTrader.FLOW_SCALP));
+        return strategy != null && (strategy.startsWith(com.marketai.ai.AiTrader.CREW_SKIP_PREFIX) || strategy.startsWith(com.marketai.ai.AiTrader.CREW_PICK_PREFIX) || strategy.startsWith(com.marketai.ai.AiTrader.CREW_PASSED_PREFIX) || strategy.equals(com.marketai.ai.AiTrader.COMPARE) || strategy.equals(com.marketai.ai.AiTrader.FLOW_SCALP) || strategy.startsWith(com.marketai.ai.AiTrader.LAB_PREFIX));
     }
 
     /** Was the exit price a real, recent quote? VERIFIED counts as evidence, ESTIMATED (old quote) and UNOBSERVED never do. */
@@ -119,6 +126,10 @@ public class ShadowTracker {
         double v = netR(s);
         return v * net > 0 ? v : net < 0 ? Math.min(v, -0.01) : Math.max(v, 0); // no option risk known: at least keep the sign of the money
     }
+
+    public static final String RISK_APPROVED = "APPROVED", RISK_REJECTED = "REJECTED", RISK_PENDING = "PENDING", RISK_NOT_EVALUATED = "NOT_EVALUATED", RISK_SHADOW_ONLY = "SHADOW_ONLY";
+    /** Older records have only the scale. */
+    public static boolean overBudget(Shadow s) { return s.overBudget || s.riskScale > 0 && s.riskScale < 1; }
 
     public record Snapshot(List<Shadow> items) {}
 
@@ -384,6 +395,19 @@ public class ShadowTracker {
 
     /** Notes on the last tracked trade that Scout or Strategist would have skipped it. */
     public synchronized void crewNoteLast(String note) { if (items.isEmpty() || note == null) return; items.get(items.size() - 1).crewNote = note; save(); }
+
+    /** Every trade of the last days, open or closed, spreads too, newest first, with live prices filled in. Read only. */
+    public synchronized List<Shadow> since(java.time.LocalDate day) {
+        refreshLive(); var out = new ArrayList<Shadow>();
+        for (var s : items) if (s.created != null && !Candles.day(s.created).isBefore(day)) out.add(s);
+        Collections.reverse(out); return out;
+    }
+    /** Writes the risk decision on the trade just followed. It records; it decides nothing. */
+    public synchronized void decisionLast(String status, String reason, Double capital, String intent, boolean overBudget) {
+        if (items.isEmpty()) return; var s = items.get(items.size() - 1);
+        s.riskStatus = status; s.riskReason = reason == null || reason.length() <= 300 ? reason : reason.substring(0, 300); s.capitalAtEntry = capital; s.intent = intent; s.overBudget = overBudget; save();
+    }
+    public synchronized void whyLast(String why) { if (items.isEmpty()) return; items.get(items.size() - 1).why = why == null || why.length() <= 600 ? why : why.substring(0, 600); }
 
     /** The rule score and the model's estimate (null = no model) of the last tracked trade. */
     public synchronized void scoresLast(Double ruleScore, Double probability, Double expectedR, String version) {

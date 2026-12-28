@@ -44,12 +44,13 @@ public final class FlowScalper {
     public static Map<String, Object> compare(List<ShadowTracker.Shadow> closed, List<ShadowTracker.Shadow> open, String version) {
         java.time.LocalDate from = null;
         for (var l : List.of(closed, open)) for (var s : l) if (mine(s) && version.equals(s.version) && s.created != null && (from == null || Candles.day(s.created).isBefore(from))) from = Candles.day(s.created);
-        var normal = new ArrayList<ShadowTracker.Shadow>(); var flow = new ArrayList<ShadowTracker.Shadow>();
+        var normal = new ArrayList<ShadowTracker.Shadow>(); var flow = new ArrayList<ShadowTracker.Shadow>(); int aside = 0;
         for (var s : closed) {
             if (from == null || !version.equals(s.version) || s.created == null || Candles.day(s.created).isBefore(from) || ShadowTracker.netInr(s) == null) continue;
+            if (ShadowTracker.overBudget(s)) { aside++; continue; } // one lot was above the risk limit: not a trade that could have been made
             if (mine(s)) flow.add(s); else if (AiTrader.SCALP.equals(s.strategy) || AiTrader.SCALP_BIG.equals(s.strategy)) normal.add(s);
         }
-        var m = new LinkedHashMap<String, Object>(); m.put("since", from == null ? null : from.toString()); m.put("needed", NEEDED); m.put("normal", side(normal)); m.put("flow", side(flow)); m.put("verdict", verdict(normal, flow));
+        var m = new LinkedHashMap<String, Object>(); m.put("since", from == null ? null : from.toString()); m.put("needed", NEEDED); m.put("overBudget", aside); m.put("normal", side(normal)); m.put("flow", side(flow)); m.put("verdict", verdict(normal, flow));
         m.put("open", open.stream().filter(FlowScalper::mine).map(s -> { var x = new LinkedHashMap<String, Object>(); x.put("symbol", s.symbol); x.put("created", s.created == null ? null : s.created.toString()); return x; }).toList());
         var last = closed.stream().filter(FlowScalper::mine).sorted(Comparator.comparing((ShadowTracker.Shadow s) -> s.closed).reversed()).limit(5).toList();
         m.put("recent", last.stream().map(s -> { var x = new LinkedHashMap<String, Object>(); x.put("symbol", s.symbol); x.put("closed", String.valueOf(s.closed)); x.put("outcome", s.outcome); x.put("netInr", ShadowTracker.netInr(s)); x.put("agree", s.facts == null ? null : s.facts.get("flowAgree")); return x; }).toList());

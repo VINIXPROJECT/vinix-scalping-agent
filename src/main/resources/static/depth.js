@@ -100,20 +100,21 @@
 
  /* boxes this file draws itself */
  const now=el('section','now');now.id='vxNow';now.setAttribute('aria-live','polite');
- const openToday=el('div','opens'),openAll=el('div','opens'),money=el('section','panel money2'),looks=el('section','panel looks'),doneBox=el('div','panel'),proofBox=el('div','panel'),facts=el('div','panel'),aiBox=el('div','panel'),crewBox=el('div','panel'),localBox=el('div','panel'),perfBox=el('div','panel'),skipBox=el('div','panel');const market=window.VxMarket,duoBox=el('div','panel');
+ const openToday=el('div','opens'),openAll=el('div','opens'),money=el('section','panel money2'),looks=el('section','panel looks'),doneBox=el('div','panel'),proofBox=el('div','panel'),facts=el('div','panel'),aiBox=el('div','panel'),crewBox=el('div','panel'),localBox=el('div','panel'),perfBox=el('div','panel'),skipBox=el('div','panel');const market=window.VxMarket,board=window.VxBoard,duoBox=el('div','panel');
  const ticket=$('ticket');
 
  const crewFrame=el('iframe');crewFrame.title='The crew at work';
  const VIEWS={
   today:{label:'Today',nodes:[now,ticket,el('div','cols',el('div','col',el('h2','sect','Open trades'),openToday,looks),el('div','col side',money))]},
   trades:{label:'Trades',subs:[
+   ...(board?[['suggest','Suggestions',[board.sug]],['strategies','By strategy',[board.perf]]]:[]),
    ['open','Open now',[openAll,wrapFold('Full table',panelOf('paperRunRows'))]],
    ['finished','Finished',[doneBox,wrapFold('Full table',secRecent)]],
    ['score','Scoreboard',[duoBox,perfBox,fwd,secBy,facts]],
    ['proof','Real-money check',[proofBox]],
    ['skips','Skipped',[skipBox,secSkips]],
    ['ideas','Recommendations',[lead('Every idea the agent sent for your approval, and what happened to it.'),panelOf('rows'),panelOf('pnlChart')]]]},
-  chart:market?{label:'Market',subs:[['map','Live market',[market.node]],['index','Index chart',[$('chartFrame')]]]}:{label:'Chart',nodes:[$('chartFrame')]},
+  chart:market?{label:'Market',subs:[['map','Live market',[market.node]],...(board?[['signals','EMA and VWAP',[board.sig]]]:[]),['index','Index chart',[$('chartFrame')]]]}:{label:'Chart',nodes:[$('chartFrame')]},
   crew:{label:'Crew',nodes:[crewFrame]},
   strategy:{label:'Strategy',subs:[
    ['active','Active strategy',[panelOf('modes')]],
@@ -160,13 +161,13 @@
  exit.title='Ask Upstox to close the agent\'s positions and stop new buys';
  const pend=el('button','pendbar');pend.type='button';pend.hidden=true;pend.onclick=()=>go('today');
  const offline=el('p','offline','The app is not answering. Check that it is still running in IntelliJ.');offline.hidden=true;
- body.append(el('header','head',title,el('div','headright',modeBtn,exit)),pend,offline);
+ body.append(el('header','head',title,el('div','headright',board?board.bell:null,modeBtn,exit)),pend,offline);
  if($('emergencyResult'))body.append($('emergencyResult'));
  if($('error'))body.append($('error'));
  body.append(...Object.values(viewEls));
  app.append(rail,body);document.body.prepend(app);
  /* what is left of the old page stays in the document (its scripts still write to it) but is not shown */
- const attic=el('div');attic.hidden=true;attic.id='vxAttic';attic.append(topbar,main);if(footer)attic.append(footer);document.body.append(attic);
+ const attic=el('div');attic.hidden=true;attic.id='vxAttic';attic.append(topbar,main);if(footer)attic.append(footer);document.body.append(attic);if(board)board.start();
 
  let cur='today';const lastSub={};
  function go(v,sub,quiet){
@@ -177,8 +178,9 @@
    for(const id of ids){subEls[v][id].hidden=id!==sub;subBtns[v][id].setAttribute('aria-pressed',String(id===sub))}
   }else sub='';
   title.textContent=VIEWS[v].label;
+  if(board)board.show(v==='trades'&&sub==='suggest'?'sug':v==='trades'&&sub==='strategies'?'perf':v==='chart'&&sub==='signals'?'sig':'');
   if(market)v==='chart'&&sub==='map'?market.start():market.stop();
-  if(v==='chart'&&sub!=='map'){const f=$('chartFrame');if(f&&!f.getAttribute('src'))f.setAttribute('src','/chart.html?embed=1')}
+  if(v==='chart'&&(!market||sub==='index')){const f=$('chartFrame');if(f&&!f.getAttribute('src'))f.setAttribute('src','/chart.html?embed=1')}
   if(v==='crew'&&!crewFrame.getAttribute('src')){crewFrame.src='/crew.html?embed=1';
    crewFrame.onload=()=>{try{const b=crewFrame.contentDocument.body,fit=()=>{const h=Math.ceil(b.getBoundingClientRect().height);if(h&&Math.abs(h-(parseFloat(crewFrame.style.height)||0))>=1)crewFrame.style.height=h+'px'};new ResizeObserver(()=>requestAnimationFrame(fit)).observe(b);fit()}catch(e){crewFrame.style.height='1600px'}}}
   if((v==='tools'||v==='trades')&&typeof drawCharts==='function')try{drawCharts()}catch(e){}
@@ -342,7 +344,7 @@
   const l=(t.recent||[]).map(x=>[tradeName(x.symbol),x.outcome,x.agree==null?'–':Math.round(x.agree*100)+'% agreed',inr(x.netInr)]);
   duoBox.replaceChildren(...[el('h2',null,'Two paper scalpers, side by side'),el('p','viewlead','Both use the same setups, stops and targets. The second takes a trade only when at least 4 order-flow signs agree. Both on paper only, results after charges.'),
    table(['','Finished','Won','Total','Per trade','Average result'],[['Normal scalper',String(a.trades||0),String(a.won||0),inr(a.trades?a.netInr:null),inr(a.perTradeInr),r(a.perTradeR)],['With order flow',String(b.trades||0),String(b.won||0),inr(b.trades?b.netInr:null),inr(b.perTradeInr),r(b.perTradeR)]],''),
-   el('p','msub',el('b',null,text),t.since?' Counted since '+new Date(t.since+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' for both.':''),el('p','msub',seen+(y.last?' Latest: '+y.last+'.':'')),
+   el('p','msub',el('b',null,text),t.since?' Counted since '+new Date(t.since+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' for both.':'',t.overBudget?` ${t.overBudget} trades are left out because one lot was above your risk limit.`:''),el('p','msub',seen+(y.last?' Latest: '+y.last+'.':'')),
    (t.open||[]).length?el('p','msub','Open now: '+t.open.map(x=>tradeName(x.symbol)).join(', ')):null,
    l.length?el('h3',null,'Its last trades'):null,l.length?table(['Contract','Ended by','Order flow','Result'],l,''):null].filter(Boolean))}
  let localSig='';localBox.hidden=true;

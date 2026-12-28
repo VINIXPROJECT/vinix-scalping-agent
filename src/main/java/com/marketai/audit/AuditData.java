@@ -117,6 +117,13 @@ public class AuditData {
                 .retrieve().bodyToMono(JsonNode.class).block(Duration.ofSeconds(20));
     }
 
+    /** Candles of any size straight from Upstox (unit "minutes" or "days"). Waits for the answer: only for background jobs. */
+    public List<Ohlcv> candles(String key, String unit, int size, LocalDate from, LocalDate to) {
+        if (!"VALID".equals(tokens.cachedValidation())) throw new IllegalStateException("Not authenticated");
+        var out = new TreeMap<Instant, Ohlcv>(); for (Ohlcv b : parse(fetch(u -> u.pathSegment("v3", "historical-candle", key, unit, String.valueOf(size), to.toString(), from.toString()).build()))) out.put(b.time(), b);
+        return List.copyOf(out.values());
+    }
+
     /** Upstox candle rows: [timestamp, open, high, low, close, volume, openInterest]. */
     public static List<Ohlcv> parse(JsonNode r) {
         if (r == null || !"success".equals(r.path("status").asText()) || !r.path("data").path("candles").isArray())

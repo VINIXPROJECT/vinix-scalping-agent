@@ -5,6 +5,10 @@ What it writes into the model folder:
   validation.json         its test report
   models/<version>.json   every candidate ever trained, with its report inside
   history.json            one line per candidate, oldest first
+
+The normal scalper: python scripts/train_local.py
+A test rule:        python scripts/train_local.py --strategy vwap   (or ema)
+Each rule needs its own 200 checked trades on 20 days; trades of different rules are never mixed.
 """
 import argparse
 import hashlib
@@ -20,6 +24,7 @@ from sklearn.metrics import brier_score_loss
 from xgboost import XGBClassifier
 
 MIN_TRADES, MIN_DAYS = 200, 20
+LAB = 'lab-features-v1'      # the VWAP and EMA test rules: own folder, own trades, own model
 MIN_TRADES_V2 = 800          # the longer list of facts needs far more trades
 FOLDS = 4
 MIN_SELECTED, MIN_PROFIT_FACTOR = 20, 1.2
@@ -39,8 +44,10 @@ def read_dataset(directory):
 
 def vector(row, schema):
     x = list(row['x'])
-    if schema == 'scalp-features-v2':
+    if schema in ('scalp-features-v2', LAB):
         x += list(row.get('extra') or [None] * 10)
+    if schema == LAB:
+        x += list(row.get('flow') or [None] * 6)
     return [np.nan if v is None else float(v) for v in x]
 
 
@@ -217,10 +224,15 @@ def main():
     p.add_argument('--interval', type=int, default=300)
     p.add_argument('--schema', choices=['v1', 'v2'], default='v1', help=f'v2 = also the extra facts, from {MIN_TRADES_V2} trades')
     p.add_argument('--use-skipped', action='store_true', help='also train (never test) on left-out setups, at half weight')
+    p.add_argument('--strategy', choices=['scalper', 'vwap', 'ema'], default='scalper', help='vwap or ema = train that test rule on its own trades, in its own folder')
     a = p.parse_args()
     if a.interval <= 0:
         p.error('--interval must be greater than zero')
-    directory = a.dir.resolve()
+    lab = a.strategy != 'scalper'
+    if lab and (a.use_skipped or a.schema != 'v1'):
+        p.error('--schema and --use-skipped are for the normal scalper only')
+    schema = LAB if lab else 'scalp-features-' + a.schema
+    directory = (a.dir / a.strategy if lab else a.dir).resolve()
     last_trained = None
     log('Python training engine started')
     log(f'Dataset directory: {directory}')
@@ -240,7 +252,7 @@ def main():
                     log('Dataset unchanged; skipping duplicate training')
                 else:
                     log('Training candidate model...')
-                    report = train(directory, dataset, 'scalp-features-' + a.schema, a.use_skipped)
+                    report = train(directory, dataset, schema, a.use_skipped)
                     last_trained = fingerprint
                     log('Validation screen: ' + ('PASS' if report['passesScreen'] else 'FAIL ' + ', '.join(k for k, v in report['checks'].items() if not v)))
                     log('No model promoted. To approve one, copy candidate.json to approved.json yourself.')
