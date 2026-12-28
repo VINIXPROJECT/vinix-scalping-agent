@@ -98,11 +98,26 @@ class AuditorTest {
 
     @Test void aggregatesFiveMinuteCandlesAndDropsIncompleteOnes() {
         var m = session(TODAY, Candles.OPEN_MIN + 12, 100, 1, 10, 0.5); // 2 full buckets + 2 minutes
-        var five = Candles.aggregate(m, 5, NOW.minusSeconds(3600 * 3));
+        var asOf = m.get(11).time().plusSeconds(60);
+        var five = Candles.aggregate(m, 5, asOf);
         assertEquals(2, five.size());
         assertEquals(m.get(0).open(), five.get(0).open(), 1e-9);
         assertEquals(m.get(4).close(), five.get(0).close(), 1e-9);
         assertEquals(50.0, five.get(0).volume(), 1e-9);
+    }
+
+    @Test void rejectsUnclosedFiveMinuteCandles() {
+        var m = session(TODAY, Candles.OPEN_MIN + 5, 100, 1, 10, 0.5);
+        var asOf = m.get(4).time().plusSeconds(30);
+        assertTrue(Candles.aggregate(m, 5, asOf).isEmpty());
+        assertEquals(1, Candles.aggregate(m, 5, asOf.plusSeconds(30)).size());
+    }
+
+    @Test void rejectsFiveMinuteCandlesWithMissingMinutes() {
+        var m = new ArrayList<>(session(TODAY, Candles.OPEN_MIN + 5, 100, 1, 10, 0.5));
+        m.remove(2);
+        var asOf = m.get(m.size() - 1).time().plusSeconds(60);
+        assertTrue(Candles.aggregate(m, 5, asOf).isEmpty());
     }
 
     @Test void parsesEventsBanListAndFundamentals() {

@@ -43,7 +43,7 @@ public class StrategyApproval {
     /** Pure: trades = finished trades of ONE strategy version, any order. */
     public static Verdict judge(List<ShadowTracker.Shadow> trades, Limits l) {
         var ok = new ArrayList<ShadowTracker.Shadow>();
-        for (var s : trades) if (s.riskScale >= 1 && ShadowTracker.netInr(s) != null && s.closed != null) ok.add(s);
+        for (var s : trades) if (s.riskScale >= 1 && !s.paperLimit && !s.paperHours && ShadowTracker.netInr(s) != null && s.closed != null) ok.add(s);
         ok.sort(Comparator.comparing((ShadowTracker.Shadow s) -> s.closed));
         double net = 0, win = 0, loss = 0, peak = 0, dd = 0;
         var days = new HashSet<java.time.LocalDate>();

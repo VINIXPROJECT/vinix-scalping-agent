@@ -30,6 +30,12 @@ upstox:
   websocket-mode: full
   reconnect-delay-ms: 5000
 
+# Limits for paper trades only, used when one lot is above the real limits (MARKETAI_CAPITAL and MARKETAI_RISK). Real orders never use them.
+marketai:
+  paper:
+    capital: ${MARKETAI_PAPER_CAPITAL:50000}   # one lot may cost at most this much
+    risk: ${MARKETAI_PAPER_RISK:1500}          # one lot may lose at most this much at its stop
+
 agent:
   mode: PAPER
   approval-required: true
@@ -228,7 +234,9 @@ strategy:
     min-credit-share: 0.20        # credit below 20% of the width: not worth the risk
   scalp:                          # scalp mode: long only (buys calls and shares), 1-minute candles
     start-minute: 565             # no scalps before 09:25 (opening noise)
-    latest-entry-minute: 885      # no new scalps after 14:45
+    latest-entry-minute: 885      # no new REAL scalps after 14:45
+    paper-last-entry-minute: ${SCALP_PAPER_LAST_ENTRY:920}  # paper scalps (Java rules) go on until 15:20; 885 = stop at 14:45 as real orders do
+    paper-close-minute: ${SCALP_PAPER_CLOSE:928}            # every paper scalp bought after 14:45 is closed by 15:28, while there are still prices
     breakout-bars: 5              # signal: close above the high of the previous 5 one-minute candles
     ema-fast: 9                   # ...with 1-minute EMA9 above EMA21
     ema-slow: 21

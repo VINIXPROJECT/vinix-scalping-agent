@@ -22,6 +22,15 @@ class FlowScalperTest {
         assertNotNull(FlowScalper.blocker(flow(3, 0, 5), false)); assertNotNull(FlowScalper.blocker(flow(3, 0, 3), false), "three of three is not enough to know"); assertNotNull(FlowScalper.blocker(null, false), "unknown is never a yes");
     }
 
+    @Test void groupedEvidenceAndFreshness() {
+        var f=FlowSigns.read(new FlowSigns.Input(110,100.0,100.0,60.0,100.0,1000,10.0));
+        assertEquals(3,FlowScalper.groups(f,false));
+        assertEquals(0,FlowScalper.groups(f,true));
+        assertNull(FlowScalper.entryBlocker(new FlowBoard.EntryFlow(f,.2,null),false));
+        assertEquals("STALE_BOOK",FlowScalper.entryBlocker(new FlowBoard.EntryFlow(f,.2,"STALE_BOOK"),false));
+        var now=Instant.now();assertTrue(FlowBoard.freshAt(now.minusSeconds(10),now,10));assertFalse(FlowBoard.freshAt(now.minusSeconds(11),now,10));assertFalse(FlowBoard.freshAt(now.plusSeconds(1),now,10));
+    }
+
     @Test void itsTradesAreNeverCountedAsAnotherPosition() {
         assertTrue(ShadowTracker.isCrewCopy(AiTrader.FLOW_SCALP)); assertTrue(AiTrader.isIdea(AiTrader.FLOW_SCALP)); assertFalse(AiTrader.FLOW_SCALP.startsWith(AiTrader.SCALP));
     }
@@ -29,7 +38,7 @@ class FlowScalperTest {
     @Test void onlyTheSameDaysAndRulesAreCompared() {
         var t = FlowTest.at(11, 0, 0); var before = t.minusSeconds(86400);
         var closed = List.of(trade(AiTrader.SCALP, "v", before, 900), trade(AiTrader.SCALP, "v", t.minusSeconds(3600), -500), trade(AiTrader.SCALP, "old", t, 700), trade(AiTrader.FLOW_SCALP, "v", t, 1000));
-        var m = FlowScalper.compare(closed, List.of(), "v"); assertEquals("2026-12-28", m.get("since")); assertEquals("EARLY", m.get("verdict"));
+        var m = FlowScalper.compare(closed, List.of(), "v"); assertEquals("2026-12-28", m.get("since")); assertEquals("RESEARCH_ONLY", m.get("verdict"));
         var normal = (Map<?, ?>) m.get("normal"); assertEquals(1, normal.get("trades")); assertEquals(-500.0, normal.get("netInr")); var flow = (Map<?, ?>) m.get("flow"); assertEquals(1.0, (double) flow.get("perTradeR"), 1e-9);
         assertEquals(1L, FlowScalper.today(List.of(), closed, "N", t)); assertEquals(0L, FlowScalper.today(List.of(), closed, "B", t)); assertNull(FlowScalper.compare(List.of(), List.of(), "v").get("since"));
     }

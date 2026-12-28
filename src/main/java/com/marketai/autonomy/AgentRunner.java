@@ -275,6 +275,8 @@ public class AgentRunner {
                 if(pick.chosen()==null){notes.add(v.id()+": "+pick.reason());continue;}
                 var inst=meta.get(pick.chosen().key());double tk=inst==null||inst.tickSize()==null?0.05:inst.tickSize().doubleValue();
                 var plan=com.marketai.strategy.TradePlanner.plan(sig,pick.chosen(),tk,paper.capital(),paper.riskAvailable(),cfg.stopBuffer,v.timeStopMinutes(),cfg.squareOffMinute,now);
+                boolean paperFit=false;String realNo=plan.reason();
+                if(!plan.ok()&&paperLimits!=null){var one=paperLimits.oneLot(plan,sig,pick.chosen(),tk,cfg.stopBuffer,v.timeStopMinutes(),cfg.squareOffMinute,now);if(one!=null){plan=one;paperFit=true;}}
                 double riskScale=1.0; // < 1 when one lot risks more than the per-trade budget: the rupee result is then scaled to the budget
                 if(!plan.ok()&&plan.premiumStop()>0&&plan.premiumStop()<plan.entry()){
                     double perLot=(plan.entry()-plan.premiumStop())*pick.chosen().lotSize();
@@ -296,6 +298,7 @@ public class AgentRunner {
                     try{@SuppressWarnings("unchecked")var rec=(List<com.marketai.strategy.ShadowTracker.Shadow>)shadow.stats().get("recent");lost=com.marketai.strategy.ExpiryLive.lostToday(rec,com.marketai.ai.AiTrader.EXPIRY_LIVE_PREFIX,today);}catch(RuntimeException ignored){}
                     String block=expiryLive.blocker(dayS,paper.liveOrdersOn(),Boolean.TRUE.equals(paper.dayStop().get("paused")),lost);
                     if(block==null){String w=autoBlocker("expiry:"+v.id(),ukey);if(w!=null)block=w;}
+                    if(block==null&&(paperFit||riskScale<1))block="one lot is above the real limits"; // never a real order from a paper-sized plan
                     if(block==null&&!paper.hasActiveTrade()&&inst!=null){
                         var rep=audit.audit(inst,new com.marketai.audit.AuditService.PlanInput(plan.premiumStop(),plan.premiumTarget(),plan.quantity(),plan.underlyingStop(),plan.underlyingTarget(),
                                 com.marketai.audit.Candles.minuteOfDay(plan.timeStop()),com.marketai.audit.Check.warn("HISTORY","setup-backtest","Expiry-day cheap call: not history-tested; you armed it live for today"),false));
@@ -313,7 +316,7 @@ public class AgentRunner {
                     }else if(!"not armed".equals(block)&&block!=null)notes.add(v.id()+": live skipped ("+block+")");
                 }
                 shadow.track(java.util.UUID.randomUUID(),pick.chosen().symbol(),plan.optionKey(),ukey,usym,plan,prefix+v.label());
-                shadow.scaleLast(riskScale);decided(riskScale<1?"SHADOW_ONLY":"NOT_EVALUATED",riskScale<1?"one lot is above the risk limit":"followed in the background; the risk checks were not run","SHADOW",riskScale<1);shadow.tagLast(null,(expiry?"expiry:":"")+v.id(),null,today.equals(pick.chosen().expiry()));
+                shadow.scaleLast(riskScale);if(paperFit)paperFit(realNo,"SHADOW");else decided(riskScale<1?"SHADOW_ONLY":"NOT_EVALUATED",riskScale<1?"one lot is above the risk limit":"followed in the background; the risk checks were not run","SHADOW",riskScale<1);shadow.tagLast(null,(expiry?"expiry:":"")+v.id(),null,today.equals(pick.chosen().expiry()));
                 notes.add("paper trade started: "+v.id());
             }catch(RuntimeException e){notes.add(v.id()+": "+e.getMessage());}
         }
@@ -902,7 +905,8 @@ public class AgentRunner {
             Instant now=Instant.now();
             if(!com.marketai.audit.Candles.isSession(now))return;
             var cfg=strategy.config();int mod=com.marketai.audit.Candles.minuteOfDay(now);
-            if(mod>cfg.scalp.latestEntryMinute())return;
+            int lastEntry=aiTrader.local()?cfg.scalpPaperLastEntry:cfg.scalp.latestEntryMinute(); // after the real-order hours the Java rules go on, on paper only
+            if(mod>lastEntry)return;
             var today=com.marketai.audit.Candles.day(now);
             if(mod<cfg.scalp.startMinute()){for(String k:cfg.underlyings)if(k.contains("_INDEX|"))sampleScalpOptions(lastByU.getOrDefault(k,List.of()),now,today);return;} // collect option prices early, so the first look already knows how they moved
             var looks=new ArrayList<Look>();var flowLooks=new ArrayList<Look>();
@@ -924,7 +928,7 @@ public class AgentRunner {
                 if(snap==null)continue;
                 var ranked=new ArrayList<>(com.marketai.strategy.OptionRank.rank(calls,this::greeksOf,snap.range1(),paper.riskAvailable(),scalper.puts()?3:4));ranked.addAll(com.marketai.strategy.OptionRank.rank(puts,this::greeksOf,snap.range1(),paper.riskAvailable(),3));
                 var list=new ArrayList<com.marketai.strategy.OptionPicker.Candidate>();var rating=new HashMap<String,com.marketai.strategy.OptionRank.Ranked>();for(var x:ranked){list.add(x.c());rating.put(x.c().key(),x);}
-                double minsLeft=cfg.scalp.latestEntryMinute()-mod;
+                double minsLeft=lastEntry-mod;
                 var waited=pendingSetups.take(k,now);
                 boolean hit=waited!=null&&waited.status()==com.marketai.strategy.PendingSetups.Status.TRIGGERED;
                 if(waited!=null&&!hit){recordLook(k,sym,snap,"EXPIRED",null,"The level "+r2(waited.trigger)+" was not reached in time",minsLeft,now,list);aiTrader.log("SCALP",sym,"Wait ended","Level "+r2(waited.trigger)+" was not reached in time | "+waited.reason);}
@@ -935,12 +939,12 @@ public class AgentRunner {
                     String odd=anomalies.look(sym,snap.data(),tk!=null,mod,now);
                     if(odd!=null){scalpSeen.put(k,candleId);if(flowSeen!=null)flowSeen.put(k,candleId);scalper.note(sym+": no new trade, "+odd.substring(odd.indexOf(':')+2));continue;}
                 }
-                if(local)flowLook(flowLooks,k,sym,snap,list,meta,rating,candleId,today,minsLeft,now);
+                if(local){flowLook(flowLooks,k,sym,snap,list,meta,rating,candleId,today,minsLeft,now); flowResearchLook(k,sym,snap,list,meta,rating,candleId,today,cfg,minsLeft,now);}
                 labLook(k,sym,snap,list,meta,rating,candleId,today,cfg,minsLeft,now); // paper tests: VWAP and EMA crossover
                 // ^ flowLook: the second paper scalper looks for itself, also while this one is busy
                 if(!hit&&candleId.equals(scalpSeen.get(k)))continue; // this candle was already looked at
                 if(!hit&&!local&&pendingSetups.get(k)!=null&&snap.events().isEmpty())continue; // waiting for a level and nothing new happened: no need to ask again
-                if(!scalper.mayCall(k,now,cfg.scalp.latestEntryMinute(),!snap.events().isEmpty(),hit)||!scalper.mayTake(k,now))continue;
+                if(!scalper.mayCall(k,now,lastEntry,!snap.events().isEmpty(),hit)||!scalper.mayTake(k,now))continue;
                 var open=openScalps(now);
                 if(open.size()>=scalper.maxOpen()||open.stream().anyMatch(o->k.equals(o.get("key"))))continue; // no stacking on one index move
                 var in=new LinkedHashMap<String,Object>(snap.data());
@@ -953,7 +957,7 @@ public class AgentRunner {
                 in.put("openScalps",openView);
                 in.put("yourRecentScalps",scalpMemory());
                 if(!confidence.isEmpty())in.put("yourConfidenceRecord",confidence);
-                in.put("minutesLeftForNewScalps",cfg.scalp.latestEntryMinute()-mod);
+                in.put("minutesLeftForNewScalps",lastEntry-mod);
                 if(hit){var w=new LinkedHashMap<String,Object>();w.put("direction",waited.put?"PUT":"CALL");w.put("level",r2(waited.trigger));w.put("askedMinutesAgo",java.time.Duration.between(waited.at,now).toMinutes());w.put("yourReason",waited.reason);in.put("waitedFor",w);}
                 if(local)list.stream().map(c->c.expiry()).filter(Objects::nonNull).findFirst().ifPresent(e->in.put("daysToExpiry",(double)java.time.temporal.ChronoUnit.DAYS.between(today,e)));
                 String lookId=null;if(aiTrader.hybrid()){lookId=java.util.UUID.randomUUID().toString();in.put("lookId",lookId);rememberCompare(lookId,new CompareCtx(k,sym,snap,list,meta));}
@@ -997,7 +1001,7 @@ public class AgentRunner {
 
     /** What the scalper is told about each option it may buy. */
     private List<Map<String,Object>> optionsFor(List<com.marketai.strategy.OptionPicker.Candidate> list,Map<String,com.marketai.strategy.OptionRank.Ranked> rating,Instant now){
-        return com.marketai.ai.ScalpAi.optionsView(list,c->{var m=scalpExtra(c,now);var x=rating.get(c.key());if(x!=null){if(Double.isFinite(x.costShare()))m.put("costOfMovePct",Math.round(x.costShare()*100));if(x.thetaPerMinute()!=null)m.put("thetaPerMinute",r2(x.thetaPerMinute()));m.put("oneLotFitsRisk",x.fits());}return m;});
+        return com.marketai.ai.ScalpAi.optionsView(list,c->{var m=scalpExtra(c,now);var x=rating.get(c.key());if(x!=null){if(Double.isFinite(x.costShare()))m.put("costOfMovePct",Math.round(x.costShare()*100));if(x.thetaPerMinute()!=null)m.put("thetaPerMinute",r2(x.thetaPerMinute()));m.put("oneLotFitsRisk",x.fits()&&c.ask()*c.lotSize()<=paper.capital());if(paperLimits!=null&&aiTrader.local())m.put("oneLotFitsPaper",paperLimits.fits(c.ask(),x.lotRisk(),c.lotSize()));}return m;});
     }
 
     // ------------------------------------------------------------------ the second paper scalper: the same rules, and order flow must agree (flow/FlowScalper). It has no way to an order.
@@ -1030,10 +1034,10 @@ public class AgentRunner {
             if(!dec.take())return;
             var look=new Look(k,sym,snap,list,meta,java.util.concurrent.CompletableFuture.completedFuture(dec),hit?"the level "+r2(waited.trigger)+" it waited for was reached":String.join(", ",snap.events()),minsLeft,now);
             if(entryProblem(look,dec)!=null)return;
-            var row=flowBoard.row(k,now);String no=com.marketai.flow.FlowScalper.blocker(row==null?null:row.flow(),dec.put());
-            flowCount("setups",now);if(no!=null){flowCount(row==null||row.flow().n()<com.marketai.flow.FlowScalper.MIN_SIGNS?"unknown":"refused",now);flowToday.put("last",sym+": left out, "+no);return;}
+            var evidence=flowBoard.entryFlow(k,now);String no=com.marketai.flow.FlowScalper.entryBlocker(evidence,dec.put());
+            flowCount("setups",now);if(no!=null){flowCount(evidence.problem()!=null?"unknown":"refused",now);flowCount("reason:"+no,now);flowToday.put("last",sym+": left out, "+no);return;}
             found.add(look);
-        }catch(RuntimeException ignored){}
+        }catch(RuntimeException e){flowCount("errors",now);flowToday.put("last",sym+": flow error "+e.getClass().getSimpleName());org.slf4j.LoggerFactory.getLogger(AgentRunner.class).warn("Flow evaluation failed for {}",sym,e);}
     }
     /** Follows the best of them on paper, priced on what the index and the option cost now, exactly like the first scalper. */
     private void flowTake(List<Look> found,com.marketai.strategy.StrategyConfig cfg,java.time.LocalDate today){
@@ -1047,9 +1051,43 @@ public class AgentRunner {
             }catch(Exception e){flowToday.put("last",l.sym()+": not taken, "+e.getClass().getSimpleName());}
         }
     }
+    private final Map<String,String> researchSeen=new HashMap<>();
+    private final Map<String,ArrayDeque<com.marketai.flow.FlowResearch.Point>> researchPoints=new HashMap<>();
+    private void flowResearchLook(String k,String sym,com.marketai.strategy.ScalpIndicators.Snap snap,List<com.marketai.strategy.OptionPicker.Candidate> list,Map<String,com.marketai.domain.OptionInstrument> meta,Map<String,com.marketai.strategy.OptionRank.Ranked> rating,String candleId,java.time.LocalDate today,com.marketai.strategy.StrategyConfig cfg,double minsLeft,Instant now){
+        if(flowBoard==null||candleId.equals(researchSeen.put(k,candleId)))return;
+        try {
+            var e=flowBoard.entryFlow(k,now); var in=new LinkedHashMap<String,Object>(snap.data());in.put("options",optionsFor(list,rating,now));in.put("minutesLeftForNewScalps",minsLeft);
+            list.stream().map(c->c.expiry()).filter(Objects::nonNull).findFirst().ifPresent(x->in.put("daysToExpiry",(double)java.time.temporal.ChronoUnit.DAYS.between(today,x)));
+            var dec=scalper.decideByRules(in);
+            if(dec!=null&&dec.take())researchTrade(k,sym,snap,list,meta,dec,cfg,today,now,minsLeft,com.marketai.flow.FlowResearch.PAIR);
+            var q=researchPoints.computeIfAbsent(k,x->new ArrayDeque<>());
+            if(e.problem()!=null||e.flow()==null||e.recentDelta()==null){q.clear();return;}
+            q.addLast(new com.marketai.flow.FlowResearch.Point(now,snap.spot(),e.recentDelta(),e.flow()));while(q.size()>3)q.removeFirst();if(q.size()<3)return;
+            var points=new ArrayList<>(q);var row=flowBoard.row(k,now);if(row==null)return;
+            for(var idea:com.marketai.flow.FlowResearch.ideas(points.get(0),points.get(1),points.get(2),snap.range1(),row.zones())){
+                var best=com.marketai.ai.LocalOptionRanker.best(in,idea.put(),com.marketai.strategy.ScalpFamily.BREAKOUT,15);if(best.option()==null)continue;
+                double d=idea.put()?-1:1,risk=1.4*snap.range1();
+                var signal=new com.marketai.ai.ScalpAi.Decision(true,.70,String.valueOf(best.option().get("id")),snap.spot()-d*risk,snap.spot()+d*risk*1.6,9,idea.name()+" research rule",idea.put(),null,null,false,Double.NaN,0,com.marketai.strategy.ScalpFamily.BREAKOUT);
+                researchTrade(k,sym,snap,list,meta,signal,cfg,today,now,minsLeft,com.marketai.flow.FlowResearch.PREFIX+idea.name());
+            }
+        }catch(RuntimeException ex){org.slf4j.LoggerFactory.getLogger(AgentRunner.class).warn("Flow research failed for {}",sym,ex);}
+    }
+    private void researchTrade(String k,String sym,com.marketai.strategy.ScalpIndicators.Snap snap,List<com.marketai.strategy.OptionPicker.Candidate> list,Map<String,com.marketai.domain.OptionInstrument> meta,com.marketai.ai.ScalpAi.Decision dec,com.marketai.strategy.StrategyConfig cfg,java.time.LocalDate today,Instant now,double minsLeft,String name){
+        if(shadow.openTrades().stream().anyMatch(x->name.equals(x.strategy)&&k.equals(x.underlyingKey)))return;
+        if(shadow.closedAll().stream().filter(x->name.equals(x.strategy)&&k.equals(x.underlyingKey)&&x.created!=null&&today.equals(com.marketai.audit.Candles.day(x.created))).count()>=6)return;
+        var l=new Look(k,sym,snap,list,meta,java.util.concurrent.CompletableFuture.completedFuture(dec),"flow research",minsLeft,now);
+        if(entryProblem(l,dec)!=null)return;
+        synchronized(this){testPaper(l,dec,cfg,today,Instant.now(),name,com.marketai.flow.FlowResearch.VERSION,name);}
+    }
     /** Records what the risk checks decided for the trade just followed. It never decides itself. */
     private void decided(String status,String reason,String intent,boolean overBudget){try{shadow.decisionLast(status,reason,paper.freeCapital(),intent,overBudget);}catch(RuntimeException ignored){}}
     private void approved(UUID trade,com.marketai.audit.AuditReport rep){String st=rep==null?"NOT_EVALUATED":rep.approved()?"APPROVED":rep.pending()?"PENDING":"REJECTED",why=rep==null?null:rep.headline();decided(st,why,paper.liveOrdersOn()?"LIVE":"PAPER",false);try{paper.risk(trade,st,why);}catch(RuntimeException ignored){}}
+    /** Limits that only paper trades may use when one lot is above the real ones; null = none. */
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.marketai.strategy.PaperLimits paperLimits;
+    private void paperFit(String realReason,String intent){decided("SHADOW_ONLY",paperLimits.note(realReason),intent,false);shadow.paperLimitLast();}
+    /** What still stops a trade inside the paper limits: everything except the money really in the Upstox account and, late in the day, the last minute for a real entry. */
+    private static List<com.marketai.audit.Check> paperBlocks(com.marketai.audit.AuditReport rep,boolean late){return rep.blockers().stream().filter(x->!"broker-funds".equals(x.name())&&!(late&&"session".equals(x.name()))).toList();}
+    static final String LATE="Bought after the hours for real orders, so on paper only";
     /** One paper trade of a test strategy, priced on what the index and the option cost now. Only shadow.track is reached from here: no order is possible. Null = taken, otherwise why not. */
     private String testPaper(Look l,com.marketai.ai.ScalpAi.Decision dec,com.marketai.strategy.StrategyConfig cfg,java.time.LocalDate today,Instant now,String strategyName,String version,String label){
         String k=l.k(),sym=l.sym();var snap=l.snap();var c=chosenOption(dec,l.list());if(c==null)return "no suitable option";
@@ -1059,31 +1097,52 @@ public class AgentRunner {
         if((ask-bid)/ask*100>cfg.maxSpreadPct)return "the gap between bid and ask is too wide";
         String stale=com.marketai.ai.ScalpAi.invalid(dec,spot,snap.range1(),Set.of(dec.optionId()),scalper.minConfidence());if(stale!=null)return stale;
         c=new com.marketai.strategy.OptionPicker.Candidate(c.key(),c.symbol(),c.type(),c.expiry(),c.strike(),c.lotSize(),bid,ask,q.delta()!=null&&q.delta().signum()!=0?q.delta().doubleValue():c.delta(),c.openInterest());
+        boolean late=!cfg.realScalpHours(com.marketai.audit.Candles.minuteOfDay(Instant.now()));int squareOff=late?cfg.scalpPaperClose:cfg.squareOffMinute;
         String family=com.marketai.strategy.ScalpFamily.of(dec,snap);int minutes=com.marketai.strategy.ScalpFamily.minutes(family,dec.timeStopMinutes());
         var facts=localFactsOf(k,dec,snap,c,l.list(),spot);
         facts.putAll(labContext(k,dec.put()));
         var sig=new com.marketai.strategy.OrbSetup.Signal(true,dec.put()?com.marketai.strategy.OrbSetup.Dir.PE:com.marketai.strategy.OrbSetup.Dir.CE,label+": "+dec.reason(),spot,0,0,snap.range1(),spot,dec.stop(),dec.target(),Math.abs(spot-dec.stop()),now,now.plusSeconds(120),dec.confidence());
-        var inst=l.meta().get(c.key());double tick=inst==null||inst.tickSize()==null?0.05:inst.tickSize().doubleValue(),scale=1;boolean over=false;String riskStatus="NOT_EVALUATED",riskReason="the contract details were missing, so the risk checks could not run";
-        var plan=com.marketai.strategy.TradePlanner.plan(sig,c,tick,paper.capital(),paper.riskAvailable(),cfg.stopBuffer,minutes,cfg.squareOffMinute,now);
+        var inst=l.meta().get(c.key());double tick=inst==null||inst.tickSize()==null?0.05:inst.tickSize().doubleValue(),scale=1;boolean over=false,fitsPaper=false,paperOk=false;String riskStatus="NOT_EVALUATED",riskReason="the contract details were missing, so the risk checks could not run";
+        var plan=com.marketai.strategy.TradePlanner.plan(sig,c,tick,paper.capital(),paper.riskAvailable(),cfg.stopBuffer,minutes,squareOff,now);
         if(!plan.ok()){ // one lot is above the risk limit: an experiment with one lot, scaled, and kept out of every normal result
             if(!(plan.premiumStop()>0&&plan.premiumStop()<plan.entry()))return plan.reason();
-            String tooBig=plan.reason();double perLot=(plan.entry()-plan.premiumStop())*c.lotSize();scale=paper.riskAvailable()/perLot;over=true;
-            plan=com.marketai.strategy.TradePlanner.plan(sig,c,tick,1e9,perLot*1.001,cfg.stopBuffer,minutes,cfg.squareOffMinute,now);if(!plan.ok())return plan.reason();
-            riskStatus="SHADOW_ONLY";riskReason=tooBig;
+            String tooBig=plan.reason();var one=paperLimits==null?null:paperLimits.oneLot(plan,sig,c,tick,cfg.stopBuffer,minutes,squareOff,now);
+            if(one!=null){plan=one;fitsPaper=true;riskReason=tooBig;}else{
+            double perLot=(plan.entry()-plan.premiumStop())*c.lotSize();scale=paper.riskAvailable()/perLot;over=true;
+            plan=com.marketai.strategy.TradePlanner.plan(sig,c,tick,1e9,perLot*1.001,cfg.stopBuffer,minutes,squareOff,now);if(!plan.ok())return plan.reason();
+            riskStatus="SHADOW_ONLY";riskReason=tooBig;}
         }
         if(inst!=null){
             var rep=audit.audit(inst,new com.marketai.audit.AuditService.PlanInput(plan.premiumStop(),plan.premiumTarget(),plan.quantity(),plan.underlyingStop(),plan.underlyingTarget(),com.marketai.audit.Candles.minuteOfDay(plan.timeStop()),
                 com.marketai.audit.Check.warn("HISTORY","setup-backtest",label+": paper test"),false));
             // the size is known to be too big for an over-budget experiment; every other check counts for it too
-            var stops=rep.blockers().stream().filter(x->!"RISK".equals(x.category())).toList();
-            if(over?!stops.isEmpty():!rep.approved())return "safety check: "+(over?stops.get(0).label()+": "+stops.get(0).reason():rep.headline());
-            if(!over){riskStatus="APPROVED";riskReason=rep.headline();}
+            boolean big=over;var stops=fitsPaper?paperBlocks(rep,late):rep.blockers().stream().filter(x->(!big||!"RISK".equals(x.category()))&&!(late&&"session".equals(x.name()))).toList();
+            if(!stops.isEmpty())return "safety check: "+stops.get(0).label()+": "+stops.get(0).reason();
+            if((fitsPaper||late&&!over)&&!rep.pending())paperOk=true; // every check but the size and the money at Upstox was passed
+            if(late&&!over&&!fitsPaper){riskStatus="SHADOW_ONLY";riskReason=LATE;}
+            else if(!over&&!fitsPaper&&rep.approved()&&!rep.pending()){riskStatus="APPROVED";riskReason=rep.headline();}
         }else if(over)riskReason+="; the other checks could not run";
+        if(com.marketai.ai.AiTrader.FLOW_SCALP.equals(strategyName)||com.marketai.flow.FlowResearch.research(strategyName)) {
+            if(inst==null||over||!paperOk&&!"APPROVED".equals(riskStatus))return "flow requires approved, in-budget plan"; // inside the real limits, or one lot inside the limits for paper trades
+            double netR=com.marketai.flow.FlowScalper.netRewardRisk(plan);
+            if(!Double.isFinite(netR)||netR<1.0)return "net option reward/risk below 1.0";
+            var evidence=flowBoard.entryFlow(k,Instant.now());String refusal=com.marketai.flow.FlowScalper.entryBlocker(evidence,dec.put());
+            if(com.marketai.flow.FlowResearch.PAIR.equals(strategyName)) {
+                facts.put("pairAccepted",refusal==null?1.0:0.0);
+            } else if(refusal!=null){flowCount("reason:"+refusal,Instant.now());return "entry flow: "+refusal;}
+            if(com.marketai.flow.FlowResearch.research(strategyName)) {
+                facts.put("flowNetRR",netR);facts.put("flowKnown",evidence.flow()==null?0.0:(double)evidence.flow().n());
+                if(c.expiry()!=null)facts.put("daysToExpiry",(double)java.time.temporal.ChronoUnit.DAYS.between(today,c.expiry()));
+            }
+            facts.put("flowGroups",(double)com.marketai.flow.FlowScalper.groups(evidence.flow(),dec.put()));
+            facts.put("flowNetRR",netR);
+            if(evidence.recentDelta()!=null)facts.put("flowDelta1m",evidence.recentDelta()*(dec.put()?-1:1));
+        }
         if(strategyName.startsWith(com.marketai.ai.AiTrader.LAB_PREFIX)&&(plan.premiumTarget()-plan.entry())*plan.quantity()<=com.marketai.audit.CostModel.forKey(plan.optionKey()).roundTrip(plan.entry(),plan.premiumTarget(),plan.quantity()))return "charges would eat the whole gain at the target";
         shadow.track(java.util.UUID.randomUUID(),c.symbol(),plan.optionKey(),k,sym,plan,strategyName);shadow.whyLast(dec.reason());
         shadow.annotateLast(String.valueOf(snap.data().get("regime")),String.valueOf(snap.data().get("trend5m")),snap.data().get("priceVsVwapInRanges") instanceof Number n?n.doubleValue():null,dec.setup());
         shadow.tagLast(version,null,null,today.equals(c.expiry()));shadow.entrySetup(family,facts);var ml=localLearning==null?null:localLearning.estimateFor(strategyName,facts,sym,dec.put()?"PE":"CE",String.valueOf(snap.data().get("regime")),family);
-        shadow.scoresLast(dec.confidence()*100,ml==null?null:ml.probability(),ml==null?null:ml.expectedR(),ml==null?null:ml.version());if(over)shadow.scaleLast(scale);decided(riskStatus,riskReason,"SHADOW",over);
+        shadow.scoresLast(dec.confidence()*100,ml==null?null:ml.probability(),ml==null?null:ml.expectedR(),ml==null?null:ml.version());if(over)shadow.scaleLast(scale);if(fitsPaper)paperFit(riskReason,"SHADOW");else decided(riskStatus,riskReason,"SHADOW",over);if(late)shadow.paperHoursLast();
         aiTrader.log("SCALP_TEST",sym,"Paper ("+label+" test)","BUY "+(dec.put()?"PUT ":"CALL ")+c.symbol()+" | "+dec.reason()+flowText(k,!dec.put()));
         return null;
     }
@@ -1138,7 +1197,7 @@ public class AgentRunner {
     // ------------------------------------------------------------------ the local scalper (Java rules, paper only)
     private final com.marketai.ai.MarketAnomalyGuard anomalies=new com.marketai.ai.MarketAnomalyGuard();
     /** What stopped or worried the local scalper today, for the dashboard. */
-    public Map<String,Object> localHealth(){var m=new LinkedHashMap<String,Object>();m.put("warnings",anomalies==null?List.of():anomalies.recent());m.put("orders",orderQuality==null?Map.of():orderQuality.status());m.put("comparison",com.marketai.strategy.AgentScore.compare(shadow.closedAll(),shadow.openTrades()));var ft=com.marketai.flow.FlowScalper.compare(shadow.closedAll(),shadow.openTrades(),scalper.version());ft.put("today",flowToday==null||!com.marketai.audit.Candles.day(Instant.now()).toString().equals(flowToday.get("day"))?Map.of():Map.copyOf(flowToday));m.put("flowTest",ft);return m;}
+    public Map<String,Object> localHealth(){var m=new LinkedHashMap<String,Object>();m.put("warnings",anomalies==null?List.of():anomalies.recent());m.put("orders",orderQuality==null?Map.of():orderQuality.status());m.put("comparison",com.marketai.strategy.AgentScore.compare(shadow.closedAll(),shadow.openTrades()));var ft=com.marketai.flow.FlowScalper.compare(shadow.closedAll(),shadow.openTrades(),scalper.version());ft.put("today",flowToday==null||!com.marketai.audit.Candles.day(Instant.now()).toString().equals(flowToday.get("day"))?Map.of():Map.copyOf(flowToday));ft.put("research",com.marketai.flow.FlowResearch.report(shadow.closedAll()));m.put("flowTest",ft);return m;}
     /** A skip with a setup is followed as if it had been traded. A skip without one is stored only every tenth minute, otherwise 900 empty looks a day push the useful ones out. */
     private void localSkip(Look l,com.marketai.ai.ScalpAi.Decision dec){
         if(Double.isFinite(dec.stop())&&Double.isFinite(dec.target()))recordSetup(l,dec,"SKIP",dec.skipCode());
@@ -1358,6 +1417,7 @@ public class AgentRunner {
             cand=alt.get();
         }
         String kind=dec.put()?"put":"call";
+        boolean late=!cfg.realScalpHours(com.marketai.audit.Candles.minuteOfDay(Instant.now()));int squareOff=late?cfg.scalpPaperClose:cfg.squareOffMinute;
         var started=new ArrayList<>(snap.events());if(ev!=null&&ev.startsWith("the level "))started.add("a level it waited for");if(started.isEmpty())started.add("a routine look, no event");
         // Claude needed some seconds: price the trade on what the index and the option cost NOW, and check the plan again on that price
         var it=ticks.fresh(k);var oq=ticks.fresh(cand.key());
@@ -1374,15 +1434,28 @@ public class AgentRunner {
         facts.putAll(labContext(k,dec.put())); // written down only: whether EMA and VWAP agreed. It decides nothing
         var sig=new com.marketai.strategy.OrbSetup.Signal(true,dec.put()?com.marketai.strategy.OrbSetup.Dir.PE:com.marketai.strategy.OrbSetup.Dir.CE,"AI scalp: "+dec.reason(),spot,0,0,snap.range1(),spot,dec.stop(),dec.target(),Math.abs(spot-dec.stop()),now,now.plusSeconds(120),dec.confidence());
         var inst=meta.get(cand.key());double tick=inst==null||inst.tickSize()==null?0.05:inst.tickSize().doubleValue();
-        var plan=com.marketai.strategy.TradePlanner.plan(sig,cand,tick,paper.capital(),paper.riskAvailable(),cfg.stopBuffer,minutes,cfg.squareOffMinute,Instant.now());
+        var plan=com.marketai.strategy.TradePlanner.plan(sig,cand,tick,paper.capital(),paper.riskAvailable(),cfg.stopBuffer,minutes,squareOff,Instant.now());
+        if(plan.ok()){double netRR=com.marketai.flow.FlowScalper.netRewardRisk(plan);if(Double.isFinite(netRR))facts.put("netOptionRR",netRR);}
         String what="BUY "+kind.toUpperCase(java.util.Locale.ROOT)+" "+cand.symbol()+String.format(java.util.Locale.ROOT,", stop %.2f, target %.2f, out in %d min, "+(aiTrader.local()?"rule score":"confidence")+" %.0f%%: ",dec.stop(),dec.target(),minutes,dec.confidence()*100)+dec.reason();
         if(!plan.ok()){
+            var one=paperLimits==null?null:paperLimits.oneLot(plan,sig,cand,tick,cfg.stopBuffer,minutes,squareOff,Instant.now());
+            if(one!=null){ // above the real limits, inside the paper limits: a normal paper trade with every other check. This branch always returns before the order code
+                if(inst!=null){
+                    var rep=audit.audit(inst,new com.marketai.audit.AuditService.PlanInput(one.premiumStop(),one.premiumTarget(),one.quantity(),one.underlyingStop(),one.underlyingTarget(),com.marketai.audit.Candles.minuteOfDay(one.timeStop()),
+                        com.marketai.audit.Check.warn("HISTORY","setup-backtest","AI scalp: not history-tested; judged on its paper record"),false));
+                    var stops=paperBlocks(rep,late);if(!stops.isEmpty()){String no=stops.get(0).label()+": "+stops.get(0).reason();aiTrader.log("SCALP",sym,"Audit blocked",no+" | "+what);scalper.note(sym+": audit blocked the "+kind);return "safety check: "+no;}
+                }
+                shadow.track(java.util.UUID.randomUUID(),cand.symbol(),one.optionKey(),k,sym,one,com.marketai.ai.AiTrader.SCALP);shadow.whyLast(dec.reason());shadow.annotateLast(String.valueOf(snap.data().get("regime")),String.valueOf(snap.data().get("trend5m")),snap.data().get("priceVsVwapInRanges") instanceof Number n?n.doubleValue():null,dec.setup());
+                shadow.tagLast(scalper.version(),null,aiTrader.local()?null:dec.confidence(),today.equals(cand.expiry()));shadow.entryFacts(started,ivOf(cand),thetaOf(cand));shadow.entrySetup(family,facts);localTags(dec,snap,facts,sym,family);if(premiumMove(cand,Instant.now())==null)shadow.borrowedLast();
+                paperFit(plan.reason(),"PAPER");if(late)shadow.paperHoursLast();aiTrader.log("SCALP",sym,"Paper",what+" | one lot, inside the paper limits only: "+plan.reason());
+                scalper.recordTake(k,now);scalper.note(sym+": "+kind+" taken on paper");return null;
+            }
             if(plan.premiumStop()>0&&plan.premiumStop()<plan.entry()){ // only the size is the problem: follow ONE lot on paper, never trade it
                 double perLot=(plan.entry()-plan.premiumStop())*cand.lotSize();
-                var paperPlan=com.marketai.strategy.TradePlanner.plan(sig,cand,tick,1e9,perLot*1.001,cfg.stopBuffer,minutes,cfg.squareOffMinute,Instant.now());
+                var paperPlan=com.marketai.strategy.TradePlanner.plan(sig,cand,tick,1e9,perLot*1.001,cfg.stopBuffer,minutes,squareOff,Instant.now());
                 if(paperPlan.ok()){
                     shadow.track(java.util.UUID.randomUUID(),cand.symbol(),paperPlan.optionKey(),k,sym,paperPlan,com.marketai.ai.AiTrader.SCALP_BIG);shadow.whyLast(dec.reason());shadow.annotateLast(String.valueOf(snap.data().get("regime")),String.valueOf(snap.data().get("trend5m")),snap.data().get("priceVsVwapInRanges") instanceof Number n?n.doubleValue():null,dec.setup());shadow.tagLast(scalper.version(),null,aiTrader.local()?null:dec.confidence(),today.equals(cand.expiry()));shadow.entryFacts(started,ivOf(cand),thetaOf(cand));shadow.entrySetup(family,facts);localTags(dec,snap,facts,sym,family);
-                    shadow.scaleLast(paper.riskAvailable()/perLot);decided("SHADOW_ONLY",plan.reason(),"SHADOW",true);
+                    shadow.scaleLast(paper.riskAvailable()/perLot);decided("SHADOW_ONLY",plan.reason(),"SHADOW",true);if(late)shadow.paperHoursLast();
                     aiTrader.log("SCALP",sym,"Paper (too big)",plan.reason()+" | followed as one lot on paper: "+what);
                     scalper.recordTake(k,now);scalper.note(sym+": "+kind+" followed on paper (one lot is above the risk limit)");return null;
                 }
@@ -1390,21 +1463,21 @@ public class AgentRunner {
             aiTrader.log("SCALP",sym,"Not sized",plan.reason()+" | "+what);return "position size: "+plan.reason();
         }
         // Real money: plain calls only (puts and both reversal setups are paper), never while the prompt is collecting paper trades, and only with an approved record for this version
-        String held=scalper.explore()?"exploring on paper":approval==null?NO_APPROVAL:orElse(approval.blocker(approval.scalper(scalper.version(),k,family)),fillProblem());
+        String held=late?LATE:scalper.explore()?"exploring on paper":approval==null?NO_APPROVAL:orElse(approval.blocker(approval.scalper(scalper.version(),k,family)),fillProblem());
         boolean ownMove=premiumMove(cand,Instant.now())!=null; // a nearby strike may stand in on paper, never for a real order
         if(held==null&&lessons!=null)held=lessons.avoidScalper(sym,wantType,now); // a group that keeps losing goes on on paper only, so it can still prove itself
         if(held==null&&!ownMove)held="the chosen option has no price history of its own yet";
-        boolean live=!dec.put()&&dec.setup()==null&&com.marketai.strategy.ScalpFamily.live(family)&&held==null&&paper.liveOrdersOn()&&aiTrader.ideasLive(shadow.stats())&&!pilot.holdsLive(true,today.toString())&&!Boolean.TRUE.equals(paper.dayStop().get("paused"));
+        boolean live=!late&&!dec.put()&&dec.setup()==null&&com.marketai.strategy.ScalpFamily.live(family)&&held==null&&paper.liveOrdersOn()&&aiTrader.ideasLive(shadow.stats())&&!pilot.holdsLive(true,today.toString())&&!Boolean.TRUE.equals(paper.dayStop().get("paused"));
         // The pre-trade audit runs in Paper too, so the paper record matches what live would have done (a blocked call is not followed)
         com.marketai.audit.AuditReport rep=null;
         if(inst!=null){
             rep=audit.audit(inst,new com.marketai.audit.AuditService.PlanInput(plan.premiumStop(),plan.premiumTarget(),plan.quantity(),plan.underlyingStop(),plan.underlyingTarget(),
                 com.marketai.audit.Candles.minuteOfDay(plan.timeStop()),com.marketai.audit.Check.warn("HISTORY","setup-backtest","AI scalp: not history-tested; the AI decides from the live indicators and is judged on its paper record"),false));
-            if(!rep.approved()){aiTrader.log("SCALP",sym,"Audit blocked",rep.headline()+" | "+what);scalper.note(sym+": audit blocked the "+kind);return "safety check: "+rep.headline();}
+            if(late?!paperBlocks(rep,true).isEmpty():!rep.approved()){aiTrader.log("SCALP",sym,"Audit blocked",rep.headline()+" | "+what);scalper.note(sym+": audit blocked the "+kind);return "safety check: "+rep.headline();}
         }
         if(!live||paper.hasActiveTrade()||inst==null){
             shadow.track(java.util.UUID.randomUUID(),cand.symbol(),plan.optionKey(),k,sym,plan,com.marketai.ai.AiTrader.SCALP);shadow.whyLast(dec.reason());shadow.annotateLast(String.valueOf(snap.data().get("regime")),String.valueOf(snap.data().get("trend5m")),snap.data().get("priceVsVwapInRanges") instanceof Number n?n.doubleValue():null,dec.setup());shadow.tagLast(scalper.version(),null,aiTrader.local()?null:dec.confidence(),today.equals(cand.expiry()));shadow.entryFacts(started,ivOf(cand),thetaOf(cand));shadow.entrySetup(family,facts);localTags(dec,snap,facts,sym,family);if(!ownMove)shadow.borrowedLast();
-            decided(rep==null?"NOT_EVALUATED":"APPROVED",rep==null?"the contract details were missing, so the risk checks could not run":rep.headline(),"PAPER",false);
+            if(late){decided("SHADOW_ONLY",LATE,"PAPER",false);shadow.paperHoursLast();}else decided(rep==null?"NOT_EVALUATED":"APPROVED",rep==null?"the contract details were missing, so the risk checks could not run":rep.headline(),"PAPER",false);
             aiTrader.log("SCALP",sym,live?"Shadow (a trade is already open)":"Paper",what+(paper.liveOrdersOn()&&!live?" | on paper: "+(dec.put()?"puts are paper only":!com.marketai.strategy.ScalpFamily.live(family)?"this kind of trade is paper only ("+com.marketai.strategy.ScalpFamily.rules(family).label().toLowerCase(java.util.Locale.ROOT)+")":held!=null?held:"see Settings, Trading mode"):"")+" | events: "+ev+(rep==null?"":" | Pre-trade audit "+rep.overall()+": "+rep.headline()));
             scalper.recordTake(k,now);scalper.note(sym+": "+kind+" taken on paper");return null;
         }

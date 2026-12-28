@@ -86,7 +86,7 @@ public class SignalDesk {
         for (var e : states.entrySet()) for (var c : e.getValue().last()) if (c.barsAgo() <= 1 && (Candles.day(c.at()).equals(day) || e.getKey().equals("1 day"))) tell(k, e.getKey(), c, now);
         String f = nse.futures().get(k); var fp = f == null ? null : data.get(f, true, 30);
         var bars = fp == null ? List.<Ohlcv>of() : Candles.forDay(fp.minutes(), day).stream().filter(b -> !b.time().plusSeconds(60).isAfter(now)).toList();
-        var v = bars.size() < 20 || bars.get(bars.size() - 1).time().plusSeconds(240).isBefore(now) ? null : VwapRead.read(bars, Candles.averageRange(bars, 14));
+        var v = MarketDataQualityGuard.problem(bars, true) != null || bars.get(bars.size() - 1).time().plusSeconds(240).isBefore(now) ? null : VwapRead.read(bars, Candles.averageRange(bars, 14));
         if (v == null) vwap.remove(k); else vwap.put(k, new Seen(k, f, bars.get(bars.size() - 1).time(), v));
     }
 

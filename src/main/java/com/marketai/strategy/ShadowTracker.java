@@ -40,6 +40,8 @@ public class ShadowTracker {
         public double trailExitPx, rTrail;
         public Instant created, timeStop, closed;
         public int quantity;
+        /** Lots at the entry; 0 in older records. */
+        public int lots;
         public double pnlInr;
         public boolean pnlKnown;
         // spreads: buyKey/sellKey legs; entry = net debit (+) or net credit (-) per unit as value to close at entry
@@ -87,6 +89,12 @@ public class ShadowTracker {
         public Double capitalAtEntry;
         /** One lot was above the risk limit: an experiment that could not have been a trade. Kept apart from every normal result. */
         public boolean overBudget;
+        /** One lot was above the real limits but inside the limits for paper trades: a normal paper result, never evidence for real money. */
+        public boolean paperLimit;
+        /** Was it an expiry day of this index when the trade began (even if the bought option ends later)? Null = not recorded. For comparing results only. */
+        public Boolean indexExpiry;
+        /** Bought after the hours in which a real order is allowed: a paper result only, never evidence for real money. */
+        public boolean paperHours;
         /** Why it was taken, in words; null for older trades. */
         public String why;
         /** Set when the other side of a Claude/local comparison chose not to trade ("SKIP"). */
@@ -137,6 +145,9 @@ public class ShadowTracker {
     private final Journal journal;
     private final List<Shadow> items = new ArrayList<>();
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private com.marketai.controller.NseOptionsController contracts;
+    private Boolean indexExpiry(Shadow s) { try { return contracts == null ? null : contracts.expiresOn(s.underlyingKey, com.marketai.audit.Candles.day(s.created)); } catch (RuntimeException e) { return null; } }
+
     public ShadowTracker(MarketTickService ticks, Journal journal) {
         this.ticks = ticks;
         this.journal = journal;
@@ -151,7 +162,7 @@ public class ShadowTracker {
         s.id = id; s.symbol = symbol; s.optionKey = optionKey; s.underlyingKey = underlyingKey; s.underlyingSymbol = underlyingSymbol;
         s.direction = p.dir().name(); s.entry = p.entry(); s.premiumStop = p.premiumStop(); s.premiumTarget = p.premiumTarget();
         s.underlyingEntry = p.underlyingEntry(); s.underlyingStop = p.underlyingStop(); s.underlyingTarget = p.underlyingTarget();
-        s.created = Instant.now(); s.timeStop = p.timeStop(); s.quantity = p.quantity();
+        s.created = Instant.now(); s.timeStop = p.timeStop(); s.quantity = p.quantity(); s.indexExpiry = indexExpiry(s); s.lots = p.lots();
         items.add(s);
         if (items.size() > 2000) items.remove(0);
         save();
@@ -173,7 +184,7 @@ public class ShadowTracker {
         s.buyEntry = p.buy().price(); s.sellEntry = p.sell().price(); s.entry = p.buy().price() - p.sell().price();
         s.underlyingKey = underlyingKey; s.underlyingSymbol = underlyingSymbol; s.direction = p.dir().name();
         s.underlyingEntry = p.underlyingEntry(); s.underlyingStop = p.underlyingStop(); s.underlyingTarget = p.underlyingTarget();
-        s.created = Instant.now(); s.timeStop = p.timeStop(); s.quantity = p.quantity();
+        s.created = Instant.now(); s.timeStop = p.timeStop(); s.quantity = p.quantity(); s.indexExpiry = indexExpiry(s);
         items.add(s);
         if (items.size() > 2000) items.remove(0);
         save();
@@ -407,6 +418,8 @@ public class ShadowTracker {
         if (items.isEmpty()) return; var s = items.get(items.size() - 1);
         s.riskStatus = status; s.riskReason = reason == null || reason.length() <= 300 ? reason : reason.substring(0, 300); s.capitalAtEntry = capital; s.intent = intent; s.overBudget = overBudget; save();
     }
+    public synchronized void paperHoursLast() { if (!items.isEmpty()) { items.get(items.size() - 1).paperHours = true; save(); } }
+    public synchronized void paperLimitLast() { if (!items.isEmpty()) { items.get(items.size() - 1).paperLimit = true; save(); } }
     public synchronized void whyLast(String why) { if (items.isEmpty()) return; items.get(items.size() - 1).why = why == null || why.length() <= 600 ? why : why.substring(0, 600); }
 
     /** The rule score and the model's estimate (null = no model) of the last tracked trade. */

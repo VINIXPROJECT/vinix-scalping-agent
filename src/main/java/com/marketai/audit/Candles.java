@@ -99,7 +99,7 @@ public final class Candles {
 
     /**
      * Builds n-minute candles from 1-minute candles, aligned to 09:15 IST, never crossing a day.
-     * A bucket is returned only when it is complete (all n minutes present, or its end has passed).
+     * A bucket is returned only when it is complete (all n minutes present, and its end has passed).
      */
     public static List<Ohlcv> aggregate(List<Ohlcv> minutes, int n, Instant now) {
         var out = new ArrayList<Ohlcv>();
@@ -117,6 +117,7 @@ public final class Candles {
                 first = null;
             }
             if (first == null) { first = b; h = b.high(); l = b.low(); v = 0; cnt = 0; cd = d; ci = idx; }
+            if (last != null && cnt > 0 && !b.time().equals(last.time().plusSeconds(60))) cnt = -1000000;
             h = Math.max(h, b.high());
             l = Math.min(l, b.low());
             v += b.volume();
@@ -131,6 +132,6 @@ public final class Candles {
                              double v, Ohlcv last, int cnt, Instant now) {
         Instant start = d.atTime(9, 15).plusMinutes((long) idx * n).atZone(IST).toInstant();
         Instant end = start.plusSeconds(60L * n);
-        if (cnt >= n || !end.isAfter(now)) out.add(new Ohlcv(start, first.open(), h, l, last.close(), v, last.oi()));
+        if (cnt == n && !end.isAfter(now) && first.time().equals(start) && last.time().equals(end.minusSeconds(60))) out.add(new Ohlcv(start, first.open(), h, l, last.close(), v, last.oi()));
     }
 }

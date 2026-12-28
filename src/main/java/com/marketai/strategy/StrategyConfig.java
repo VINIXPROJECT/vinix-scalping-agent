@@ -21,10 +21,14 @@ public class StrategyConfig {
     public final ScalpSetup.Params scalp;
     /** Scalp mode with the revised rule (strategy.scalp.v2, env SCALP_V2). Off until the history test favours it. */
     public final boolean scalpV2;
+    /** The hours in which the scalper may send a real order. */
+    public boolean realScalpHours(int minuteOfDay) { return minuteOfDay >= scalp.startMinute() && minuteOfDay <= scalp.latestEntryMinute(); }
     public final ScalpSetup.Filters scalpFilters;
     public final ScalpSetup.Extra scalpExtra;
     public final double scalpMinDelta, scalpMaxDelta;
     public final int scalpTimeStopMinutes, scalpMaxPerUnderlying;
+    /** Paper scalps only (Java rules): last entry, and the minute by which they are all closed. Real orders keep scalp.latestEntryMinute and squareOffMinute. */
+    public final int scalpPaperLastEntry, scalpPaperClose;
     /** For stocks in scalp mode: auto (call if one lot fits the risk, otherwise shares), call, or shares. */
     public final String scalpStockInstrument;
     /** Risk capital (MARKETAI_CAPITAL), used to estimate share charges in history tests. */
@@ -65,6 +69,8 @@ public class StrategyConfig {
         scalpV2 = "true".equalsIgnoreCase(s(env, "scalp.v2", "false").trim());
         scalpFilters = scalpV2 ? new ScalpSetup.Filters(true, 0, 0) : ScalpSetup.Filters.none();
         scalpExtra = scalpV2 ? ScalpSetup.Extra.revised() : ScalpSetup.Extra.none();
+        scalpPaperClose = Math.max(squareOffMinute, Math.min(15 * 60 + 29, (int) d(env, "scalp.paper-close-minute", 15 * 60 + 28)));
+        scalpPaperLastEntry = Math.max(scalp.latestEntryMinute(), Math.min(scalpPaperClose - 5, (int) d(env, "scalp.paper-last-entry-minute", 15 * 60 + 20)));
         scalpMinDelta = d(env, "scalp.min-delta", 0.45);
         scalpMaxDelta = d(env, "scalp.max-delta", 0.65);
         scalpTimeStopMinutes = (int) d(env, "scalp.time-stop-minutes", 15);

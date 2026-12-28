@@ -45,8 +45,8 @@ public final class SuggestionBoard {
 
     static Map<String, Object> blank(String id, Instant at, String symbol) {
         var m = new LinkedHashMap<String, Object>(); m.put("id", id); m.put("at", at == null ? null : at.toString()); m.put("symbol", symbol);
-        for (String k : List.of("kind", "status", "mode", "agent", "strategy", "version", "timeframe", "regime", "bias", "action", "option", "strike", "expiry", "entry", "current", "quantity", "lots", "recommended", "simBought", "simSold", "simOpen", "bought", "sold", "open", "required", "available", "availableNow", "plannedEntry", "stop", "target",
-                "indexEntry", "indexStop", "indexTarget", "risk", "reward", "rr", "netRisk", "netReward", "netRr", "rrProblem", "costs", "costsStop", "spreadCost", "slippage", "unrealised", "realised", "gross", "simResult", "resultFrom", "result", "overBudget", "score", "mlProbability", "entryReason", "rejectReason", "exitReason", "riskEngine", "riskReason", "order", "closed", "minutes", "family", "times")) m.put(k, null);
+        for (String k : List.of("kind", "status", "mode", "agent", "strategy", "version", "timeframe", "regime", "day", "time", "paperHours", "bias", "action", "option", "strike", "expiry", "entry", "current", "quantity", "lots", "recommended", "simBought", "simSold", "simOpen", "bought", "sold", "open", "required", "available", "availableNow", "plannedEntry", "stop", "target",
+                "indexEntry", "indexStop", "indexTarget", "risk", "reward", "rr", "netRisk", "netReward", "netRr", "rrProblem", "costs", "costsStop", "spreadCost", "slippage", "unrealised", "realised", "gross", "simResult", "resultFrom", "result", "overBudget", "paperLimit", "score", "mlProbability", "entryReason", "rejectReason", "exitReason", "ended", "riskEngine", "riskReason", "order", "closed", "minutes", "family", "times")) m.put(k, null);
         return m;
     }
     private static Double pos(double v) { return Double.isFinite(v) && v > 0 ? (Double) v : null; }
@@ -86,15 +86,20 @@ public final class SuggestionBoard {
         return out;
     }
 
+    /** The parts of the day the results are compared by. The last one is after the hours for real scalper orders. */
+    static String timeOfDay(Instant t) { if (t == null) return null; int m = com.marketai.audit.Candles.minuteOfDay(t); return m < 690 ? "09:15 to 11:30" : m < 810 ? "11:30 to 13:30" : m <= 885 ? "13:30 to 14:45" : "After 14:45"; }
+
     static Map<String, Object> shadow(ShadowTracker.Shadow x, Trade t, List<ExecutionLedger.Order> orders, Sources s) {
         var m = blank(String.valueOf(x.id), x.created, x.underlyingSymbol); var src = source(x.strategy); boolean open = "OPEN".equals(x.status), spread = x.sellKey != null, unseen = "Not observed".equals(x.outcome), over = ShadowTracker.overBudget(x); int qty = x.quantity;
         double scale = x.riskScale > 0 && x.riskScale < 1 ? x.riskScale : 1; String intent = !orders.isEmpty() ? "LIVE" : t != null && t.intent != null ? t.intent : x.intent; boolean live = "LIVE".equals(intent);
-        m.put("agent", src.agent()); m.put("strategy", src.strategy()); m.put("version", x.version); m.put("timeframe", src.timeframe()); m.put("regime", x.regime == null || x.regime.equals("null") ? null : x.regime); m.put("bias", x.trend5m == null || x.trend5m.equals("null") ? null : x.trend5m); m.put("family", x.family);
+        m.put("agent", src.agent()); m.put("strategy", src.strategy()); m.put("version", x.version); m.put("timeframe", src.timeframe()); m.put("regime", x.regime == null || x.regime.equals("null") ? null : x.regime); m.put("bias", x.trend5m == null || x.trend5m.equals("null") ? null : x.trend5m); m.put("family", x.family); m.put("day", x.indexExpiry == null ? null : x.indexExpiry ? "Expiry day" : "Normal day"); m.put("time", timeOfDay(x.created)); m.put("paperHours", x.paperHours);
         m.put("action", spread ? "SELL" : "PE".equals(x.direction) ? "BUY PE" : "BUY CE"); option(m, x.symbol, spread ? null : x.optionKey, qty, s);
+        if (x.lots > 0 && !spread) m.put("lots", x.lots); // written down at the entry, so it stays known after the contract has expired
         if (!spread) money(m, x.optionKey, x.entry, x.premiumStop, x.premiumTarget, qty); else { m.put("quantity", qty > 0 ? qty : null); m.put("recommended", qty > 0 ? qty : null); m.put("entry", x.entry); }
         m.put("available", x.capitalAtEntry); m.put("availableNow", s.available()); m.put("indexEntry", pos(x.underlyingEntry)); m.put("indexStop", pos(x.underlyingStop)); m.put("indexTarget", pos(x.underlyingTarget));
         m.put("score", x.ruleScore); m.put("mlProbability", x.mlProbability); m.put("entryReason", x.why != null ? x.why : t != null ? t.reason : null);
-        m.put("mode", live ? "LIVE" : intent != null ? intent : src.test() || over ? "SHADOW" : "PAPER"); m.put("overBudget", over);
+        m.put("mode", live ? "LIVE" : intent != null ? intent : src.test() || over ? "SHADOW" : "PAPER"); m.put("overBudget", over); m.put("paperLimit", x.paperLimit);
+        if (x.paperLimit) m.put("riskNote", "One lot was above your real limits but inside the limits for paper trades. The full result counts here; it could not have been a real trade.");
         if (over) m.put("riskNote", "One lot was above the risk limit. This is an experiment: its result is counted at " + Math.round(scale * 100) + "% of a lot and is kept out of the normal results.");
         if (x.riskStatus == null && over) risk(m, ShadowTracker.RISK_SHADOW_ONLY, "One lot was above the risk limit"); else risk(m, x.riskStatus, x.riskReason);
         // the paper side: a pretended purchase and, only when its end was seen, a pretended sale
@@ -112,7 +117,7 @@ public final class SuggestionBoard {
             m.put("closed", x.closed == null ? null : x.closed.toString()); if (x.closed != null && x.created != null) m.put("minutes", Duration.between(x.created, x.closed).toSeconds() / 60.0);
             m.put("realised", net); m.put("result", result(net, m.get("risk"), scale)); if (exit > 0 && !spread) m.put("current", exit);
             if (net != null && !spread && qty > 0 && exit > 0) m.put("gross", net + CostModel.forKey(x.optionKey).roundTrip(x.entry, exit, qty) * scale);
-            m.put("exitReason", exitText(x));
+            m.put("exitReason", exitText(x)); m.put("ended", x.asTradedKnown && x.asTradedOutcome != null && !x.asTradedOutcome.isBlank() ? x.asTradedOutcome : x.outcome);
         }
         return m;
     }
@@ -143,7 +148,7 @@ public final class SuggestionBoard {
         if (done > 0) { double gross = (out - in) * done; m.put("gross", gross); m.put("realised", gross - cost.roundTrip(in, out, done)); }
         if (left != null && left > 0 && bid != null && bid > 0) { m.put("current", bid); m.put("unrealised", (bid - in) * left - cost.roundTrip(in, bid, left)); }
         if ("CLOSED".equals(m.get("status"))) {
-            m.put("current", out); m.put("result", result((Double) m.get("realised"), m.get("risk"), 1)); if (t != null && t.closed != null) { m.put("closed", t.closed.toString()); m.put("minutes", Duration.between(t.created, t.closed).toSeconds() / 60.0); } m.put("exitReason", "Sold at Upstox");
+            m.put("current", out); m.put("result", result((Double) m.get("realised"), m.get("risk"), 1)); if (t != null && t.closed != null) { m.put("closed", t.closed.toString()); m.put("minutes", Duration.between(t.created, t.closed).toSeconds() / 60.0); } m.put("exitReason", "Sold at Upstox"); m.put("ended", "Sold at Upstox");
         }
     }
 
@@ -198,9 +203,14 @@ public final class SuggestionBoard {
         var out = new ArrayList<Map<String, Object>>();
         for (var e : by.entrySet()) {
             var f = e.getValue().get(0); var m = totals(e.getValue()); m.put("id", e.getKey()); m.put("strategy", String.valueOf(f.get("strategy"))); m.put("version", f.get("version")); m.put("mode", f.get("mode"));
-            m.put("bySymbol", split(e.getValue(), "symbol")); m.put("byRegime", split(e.getValue(), "regime")); m.put("byFamily", split(e.getValue(), "family")); out.add(m);
+            m.put("bySymbol", split(e.getValue(), "symbol")); m.put("byRegime", split(e.getValue(), "regime")); m.put("byFamily", split(e.getValue(), "family")); m.put("byDay", split(e.getValue(), "day")); m.put("byTime", split(e.getValue(), "time")); out.add(m);
         }
         out.sort(Comparator.comparing((Map<String, Object> m) -> (Integer) m.get("trades")).reversed()); return out;
+    }
+    static final List<String> TRADE = List.of("id", "at", "closed", "symbol", "option", "action", "strategy", "version", "mode", "kind", "status", "lots", "quantity", "entry", "stop", "target", "current", "ended", "realised", "unrealised", "result", "overBudget", "paperLimit", "day", "paperHours");
+    /** The trades behind the results, newest first, with only what a table needs. rows: newest first. Over-budget ones are in it and marked. */
+    public static List<Map<String, Object>> trades(List<Map<String, Object>> rows, int most) {
+        return rows.stream().filter(SuggestionBoard::trade).limit(most).map(r -> { Map<String, Object> m = new LinkedHashMap<>(); for (String k : TRADE) m.put(k, r.get(k)); return m; }).toList();
     }
     private static boolean trade(Map<String, Object> r) { return !"SUGGESTION".equals(r.get("kind")); }
     private static List<Map<String, Object>> split(List<Map<String, Object>> rows, String field) {
@@ -216,7 +226,7 @@ public final class SuggestionBoard {
         // the life of a suggestion: every line has one id and is counted once in each step it really reached
         m.put("suggestions", rows.size()); m.put("looks", rows.stream().mapToInt(r -> r.get("times") instanceof Integer n ? n : 1).sum()); m.put("waiting", count(rows, r -> "WAITING".equals(r.get("status")) || "PENDING".equals(r.get("status")))); m.put("rejected", count(rows, r -> "SUGGESTION".equals(r.get("kind")) && List.of("SKIPPED", "REJECTED").contains(String.valueOf(r.get("status")))));
         m.put("accepted", count(rows, SuggestionBoard::trade)); m.put("simulated", count(rows, r -> "PAPER".equals(r.get("kind")))); m.put("executed", count(rows, r -> "EXECUTED".equals(r.get("kind"))));
-        m.put("overBudget", count(over, SuggestionBoard::trade)); var on = over.stream().filter(r -> r.get("realised") != null).toList(); m.put("overBudgetNet", on.isEmpty() ? null : on.stream().mapToDouble(r -> (Double) r.get("realised")).sum());
+        m.put("overBudget", count(over, SuggestionBoard::trade)); m.put("paperLimit", count(in, r -> Boolean.TRUE.equals(r.get("paperLimit")))); var on = over.stream().filter(r -> r.get("realised") != null).toList(); m.put("overBudgetNet", on.isEmpty() ? null : on.stream().mapToDouble(r -> (Double) r.get("realised")).sum());
         var trades = in.stream().filter(r -> "PAPER".equals(r.get("kind")) || "EXECUTED".equals(r.get("kind"))).toList(); var done = trades.stream().filter(r -> "CLOSED".equals(r.get("status")) && r.get("realised") != null).sorted(Comparator.comparing(r -> r.get("closed") == null ? Instant.MAX : Instant.parse(String.valueOf(r.get("closed"))))).toList();
         double net = 0, win = 0, loss = 0, top = 0, fall = 0, gross = 0, rr = 0, nrr = 0, minutes = 0; int won = count(done, r -> "WON".equals(r.get("result"))), even = count(done, r -> "EVEN".equals(r.get("result"))), rrN = 0, nrrN = 0, minN = 0, grossN = 0; long bought = 0, sold = 0;
         for (var r : done) { double v = (Double) r.get("realised"); net += v; if (v > 0) win += v; else loss -= v; top = Math.max(top, net); fall = Math.max(fall, top - net); if (r.get("gross") instanceof Double g) { gross += g; grossN++; } if (r.get("minutes") instanceof Double d) { minutes += d; minN++; } }

@@ -77,6 +77,13 @@ public class FlowTracker {
         return lastPrice <= 0 ? 0 : ltp > lastPrice ? 1 : ltp < lastPrice ? -1 : lastDir;
     }
 
+    /** Freshness of the classified feed, separate from the market quote. */
+    public boolean fresh(String key, Instant now, long seconds) {
+        var s = key == null ? null : all.get(key);
+        if (s == null) return false;
+        synchronized (s) { return s.at != null && !s.at.isAfter(now) && !s.at.plusSeconds(seconds).isBefore(now) && Candles.day(now).equals(s.day); }
+    }
+
     public Stats stats(String key, Instant now) {
         var s = key == null ? null : all.get(key);
         if (s == null) return null;

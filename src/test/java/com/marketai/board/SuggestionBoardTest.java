@@ -64,6 +64,23 @@ class SuggestionBoardTest {
         assertNull(RiskReward.of(120, 125, 140, 100, 1, 1).ratio()); assertNull(RiskReward.of(120, 110, 119, 100, 1, 1).netRatio()); assertNotNull(RiskReward.of(120, 110, 120.5, 100, 100, 100).problem(), "charges eat the gain"); assertNull(RiskReward.of(120, 110, 120.5, 100, 100, 100).netRatio());
     }
 
+    @Test void everyTradeShowsLotsEntryStopTargetAndExit() {
+        var a = trade(AiTrader.SCALP, false, 500.0); a.lots = 1; var b = trade(AiTrader.SCALP, true, null); b.overBudget = true; var look = new SkipTracker.Look(); look.at = T; look.symbol = "NIFTY"; look.decision = "SKIP";
+        var l = SuggestionBoard.trades(rows(List.of(a, b), List.of(), List.of(look)), 10); assertEquals(2, l.size(), "a skipped look is not a trade"); var m = l.stream().filter(x -> "CLOSED".equals(x.get("status"))).findFirst().orElseThrow();
+        assertEquals(1, m.get("lots")); assertEquals(75, m.get("quantity")); assertEquals(100.0, m.get("entry")); assertEquals(90.0, m.get("stop")); assertEquals(120.0, m.get("target")); assertEquals(110.0, m.get("current")); assertEquals("Target", m.get("ended")); assertEquals(500.0, m.get("realised"));
+        var o = l.stream().filter(x -> "OPEN".equals(x.get("status"))).findFirst().orElseThrow(); assertNull(o.get("lots"), "older record without lots or contract"); assertNull(o.get("current")); assertEquals(true, o.get("overBudget")); assertEquals(1, SuggestionBoard.trades(rows(List.of(a, b), List.of(), List.of()), 1).size());
+    }
+
+    @Test void theDayIsSplitInFourParts() {
+        assertEquals(List.of("09:15 to 11:30", "11:30 to 13:30", "13:30 to 14:45", "13:30 to 14:45", "After 14:45"), java.util.stream.Stream.of("03:50", "06:00", "08:00", "09:15", "09:16").map(x -> SuggestionBoard.timeOfDay(java.time.Instant.parse("2026-12-29T" + x + ":00Z"))).toList());
+    }
+
+    @Test void expiryDaysAndNormalDaysHaveTheirOwnResults() {
+        var a = trade(AiTrader.SCALP, false, 500.0); a.indexExpiry = true; var b = trade(AiTrader.SCALP, false, -300.0); b.indexExpiry = false; var c = trade(AiTrader.SCALP, false, 200.0);
+        var p = SuggestionBoard.performance(rows(List.of(a, b, c), List.of(), List.of())); assertEquals(1, p.size(), "still one line: the label is no new rule version"); assertEquals(3, p.get(0).get("finished"));
+        @SuppressWarnings("unchecked") var days = (List<Map<String, Object>>) p.get(0).get("byDay"); assertEquals(List.of("Expiry day", "Normal day", "Not known"), days.stream().map(m -> m.get("name")).toList(), "older trades stay unknown"); assertEquals(500.0, (double) days.get(0).get("net"), 1e-9); assertEquals(-300.0, (double) days.get(1).get("net"), 1e-9);
+    }
+
     @Test void versionsModesAndBreakevenAreKeptApart() {
         var a = trade(AiTrader.SCALP, false, 500.0); a.version = "v1"; var b = trade(AiTrader.SCALP, false, 20.0); b.version = "v2"; var c = trade(AiTrader.SCALP, false, -400.0); c.version = "v2"; var d = trade(AiTrader.SCALP, false, 600.0); d.version = "v2"; var e = trade(AiTrader.SCALP, true, null); e.version = "v2"; e.intent = "LIVE";
         var p = SuggestionBoard.performance(rows(List.of(a, b, c, d, e), List.of(), List.of())); assertEquals(3, p.size()); var v2 = p.stream().filter(m -> "v2".equals(m.get("version")) && "PAPER".equals(m.get("mode"))).findFirst().orElseThrow();

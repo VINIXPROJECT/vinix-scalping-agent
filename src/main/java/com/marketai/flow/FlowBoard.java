@@ -66,6 +66,25 @@ public class FlowBoard {
         return known.get(key);
     }
 
+    /** Rebuild entry evidence from current futures data, not the dashboard snapshot. */
+    public record EntryFlow(FlowSigns.Flow flow, Double recentDelta, String problem) {}
+    public EntryFlow entryFlow(String key, Instant now) {
+        String f = nse.futures().get(key);
+        if (f == null) return new EntryFlow(null, null, "NO_FUTURE");
+        var t = ticks.latest(f); var b = ticks.book(f); var s = tracker.stats(f, now);
+        if (t == null || t.ltp().signum() <= 0 || !freshAt(t.receivedTime(), now, 10)) return new EntryFlow(null, null, "STALE_FUTURE");
+        if (b == null || !freshAt(b.at(), now, 10)) return new EntryFlow(null, null, "STALE_BOOK");
+        if (s == null || !s.usable() || s.known() < .5 || !tracker.fresh(f, now, 10)) return new EntryFlow(null, null, "INSUFFICIENT_CVD");
+        var p = data.peek(f);
+        if (p == null) return new EntryFlow(null, null, "NO_FUTURE_CANDLES");
+        var bars = Candles.forDay(p.minutes(), Candles.day(now)).stream().filter(x -> !x.time().plusSeconds(60).isAfter(now)).toList();
+        if (bars.isEmpty() || !freshAt(bars.get(bars.size()-1).time().plusSeconds(60), now, 120)) return new EntryFlow(null, null, "STALE_FUTURE_CANDLES");
+        String quality = com.marketai.signal.MarketDataQualityGuard.problem(bars, true);
+        if (quality != null) return new EntryFlow(null, null, quality);
+        return new EntryFlow(FlowSigns.read(input(t.ltp().doubleValue(), b, s, t.volume(), busiest(p, now))), tracker.recent(f, 1, now), null);
+    }
+    static boolean freshAt(Instant at, Instant now, long seconds) { return at != null && !at.isAfter(now) && !at.plusSeconds(seconds).isBefore(now); }
+
     @Scheduled(scheduler = "agents", initialDelay = 90_000, fixedDelay = 15_000)
     public void refresh() {
         try { var now = Instant.now(); if (Candles.isSession(now)) record.add(look(now).ideas(), now); if (paths != null) { var m = new HashMap<String, Double>(); known.values().forEach(r -> { if (!r.index()) m.put(r.symbol(), r.changePct()); }); paths.add(m, now); } } catch (RuntimeException ignored) { }

@@ -19,10 +19,10 @@ import java.util.*;
 @RequestMapping("/api/v1/board")
 public class BoardController {
     private final ShadowTracker shadow; private final PaperController paper; private final ExecutionLedger ledger; private final SkipTracker skips; private final SignalDesk desk; private final NseOptionsController nse;
-    private final MarketTickService ticks; private final Notices notices; private final LabBacktest backtest; private final com.marketai.broker.ExecutionQualityMonitor quality; private final com.marketai.ai.LocalLearning learning; private volatile Map<String, NseOptionsController.Contract> contracts = Map.of(); private volatile Object catalogSeen;
+    private final MarketTickService ticks; private final Notices notices; private final LabBacktest backtest; private final com.marketai.broker.ExecutionQualityMonitor quality; private final com.marketai.ai.LocalLearning learning; private final PaperLimits paperLimits; private final com.marketai.broker.RiskLimits realLimits; private volatile Map<String, NseOptionsController.Contract> contracts = Map.of(); private volatile Object catalogSeen;
 
-    public BoardController(ShadowTracker shadow, PaperController paper, ExecutionLedger ledger, SkipTracker skips, SignalDesk desk, NseOptionsController nse, MarketTickService ticks, Notices notices, LabBacktest backtest, com.marketai.broker.ExecutionQualityMonitor quality, com.marketai.ai.LocalLearning learning) {
-        this.quality = quality; this.learning = learning;
+    public BoardController(ShadowTracker shadow, PaperController paper, ExecutionLedger ledger, SkipTracker skips, SignalDesk desk, NseOptionsController nse, MarketTickService ticks, Notices notices, LabBacktest backtest, com.marketai.broker.ExecutionQualityMonitor quality, com.marketai.ai.LocalLearning learning, PaperLimits paperLimits, com.marketai.broker.RiskLimits realLimits) {
+        this.paperLimits = paperLimits; this.realLimits = realLimits; this.quality = quality; this.learning = learning;
         this.shadow = shadow; this.paper = paper; this.ledger = ledger; this.skips = skips; this.desk = desk; this.nse = nse; this.ticks = ticks; this.notices = notices; this.backtest = backtest;
     }
 
@@ -42,10 +42,10 @@ public class BoardController {
     }
     private static Set<String> values(List<Map<String, Object>> rows, String k) { var s = new TreeSet<String>(); rows.forEach(x -> { if (x.get(k) != null) s.add(String.valueOf(x.get(k))); }); return s; }
     @GetMapping("/performance") public Map<String, Object> performance(@RequestParam(name = "days", defaultValue = "31") int days, @RequestParam(name = "mode", defaultValue = "") String mode, @RequestParam(name = "symbol", defaultValue = "") String symbol,
-            @RequestParam(name = "strategy", defaultValue = "") String strategy, @RequestParam(name = "version", defaultValue = "") String version, @RequestParam(name = "regime", defaultValue = "") String regime) {
-        var r = rows(Candles.day(Instant.now()).minusDays(Math.max(1, Math.min(366, days)) - 1L)); var want = Map.of("mode", mode, "symbol", symbol, "strategy", strategy, "version", version, "regime", regime);
+            @RequestParam(name = "strategy", defaultValue = "") String strategy, @RequestParam(name = "version", defaultValue = "") String version, @RequestParam(name = "regime", defaultValue = "") String regime, @RequestParam(name = "day", defaultValue = "") String day) {
+        var r = rows(Candles.day(Instant.now()).minusDays(Math.max(1, Math.min(366, days)) - 1L)); var want = Map.of("mode", mode, "symbol", symbol, "strategy", strategy, "version", version, "regime", regime, "day", day);
         var f = r.stream().filter(x -> want.entrySet().stream().allMatch(e -> e.getValue().isBlank() || e.getValue().equals(String.valueOf(x.get(e.getKey()))))).toList();
-        return Map.of("at", Instant.now().toString(), "strategies", SuggestionBoard.performance(f), "symbols", values(r, "symbol"), "names", values(r, "strategy"), "versions", values(r, "version"), "regimes", values(r, "regime"));
+        return Map.of("limits", Map.of("paperCapital", paperLimits.capital(), "paperRisk", paperLimits.risk(), "realCapital", realLimits.capital(), "realRisk", realLimits.risk()), "at", Instant.now().toString(), "strategies", SuggestionBoard.performance(f), "trades", SuggestionBoard.trades(f, 300), "symbols", values(r, "symbol"), "names", values(r, "strategy"), "versions", values(r, "version"), "regimes", values(r, "regime"));
     }
     /** Is what the pages show still current? Prices, the signal check and, when real orders are on, the match with Upstox. */
     @GetMapping("/health") public Map<String, Object> health() {

@@ -80,8 +80,9 @@ public final class TradePlanner {
                     c.key(), s.dir(), entry, stop, target, 0, 0, d, s.entryRef(), s.stop(), s.target(), s.riskPts(), timeStop);
         int qty = LotSizing.quantity(entry, stop, c.lotSize(), capital, availableRisk);
         if (qty < 1)
-            return new Plan(false, String.format(Locale.ROOT, "One lot risks INR %.0f; only INR %.0f of risk available",
-                    (entry - stop) * c.lotSize(), availableRisk), c.key(), s.dir(), entry, stop, target, 0, 0, d,
+            return new Plan(false, (entry - stop) * c.lotSize() > availableRisk + 1e-8 || !(entry * c.lotSize() > capital)
+                    ? String.format(Locale.ROOT, "One lot risks INR %.0f; only INR %.0f of risk available", (entry - stop) * c.lotSize(), availableRisk)
+                    : String.format(Locale.ROOT, "One lot costs INR %.0f; only INR %.0f of capital available", entry * c.lotSize(), capital), c.key(), s.dir(), entry, stop, target, 0, 0, d,
                     s.entryRef(), s.stop(), s.target(), s.riskPts(), timeStop);
         return new Plan(true, "Ready", c.key(), s.dir(), entry, stop, target, qty, qty / c.lotSize(), d,
                 s.entryRef(), s.stop(), s.target(), s.riskPts(), timeStop);

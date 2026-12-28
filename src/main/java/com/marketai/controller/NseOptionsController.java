@@ -28,6 +28,10 @@ public class NseOptionsController {
     /** Underlying to its nearest future that has not expired: the traded volume an index itself does not have. Filled together with the options list. */
     private record Future(String key,LocalDate expiry){}
     private Map<String,Future> nearFutures=Map.of();
+    private volatile Map<String,Set<String>> expiryDays=Map.of();
+    static Map<String,Set<String>> expiryDays(List<Contract> all){var m=new HashMap<String,Set<String>>();for(var c:all)m.computeIfAbsent(c.underlying(),k->new HashSet<>()).add(c.expiry());return m;}
+    /** Do options of this index or share expire on that day? Null when its contracts are not loaded. Reads the last loaded list only: it never loads, so it can never hold up a trade. */
+    public Boolean expiresOn(String underlying,LocalDate day){var d=underlying==null?null:expiryDays.get(underlying);return d==null?null:d.contains(day.toString());}
     public Map<String,String> futures(){catalog();var out=new HashMap<String,String>();synchronized(this){nearFutures.forEach((k,f)->out.put(k,f.key()));}return out;}
     private String bseStatus="not loaded";
     /** NSE_FO options (NIFTY, BANKNIFTY, other indices and all F&O stocks) plus BSE index options (SENSEX, BANKEX). BSE is optional: if it fails, NSE still loads. */
@@ -41,7 +45,7 @@ public class NseOptionsController {
             catch(InterruptedException e){throw e;}
             catch(Exception e){bseStatus="BSE master unavailable: "+e.getMessage();}
             if(result.isEmpty())throw new IllegalStateException("Empty options master");
-            catalog=List.copyOf(result);nearFutures=Map.copyOf(fut);loaded=Instant.now();return catalog;
+            catalog=List.copyOf(result);expiryDays=expiryDays(catalog);nearFutures=Map.copyOf(fut);loaded=Instant.now();return catalog;
         }catch(Exception e){if(e instanceof InterruptedException)Thread.currentThread().interrupt();throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Instrument master unavailable: "+e.getMessage());}
     }
     private void load(String exchange,String segment,List<Contract> result,Map<String,Future> fut) throws Exception {

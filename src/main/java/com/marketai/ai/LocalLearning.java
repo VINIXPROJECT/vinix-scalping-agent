@@ -80,6 +80,14 @@ public class LocalLearning {
         var m = labModels.get(strategy); if (m == null || facts == null) return null;
         try { return predict(m, labVector(facts, symbol, direction, regime, family)); } catch (RuntimeException e) { return null; }
     }
+    private void exportFlowResearch(List<ShadowTracker.Shadow> closed) throws java.io.IOException {
+        var folder=dir.resolve("orderflow"); Files.createDirectories(folder);
+        var rows=new ArrayList<Map<String,Object>>();
+        for(var s:closed) if(com.marketai.flow.FlowResearch.eligible(s)&&!s.borrowedPremium&&s.id!=null){
+            var row=new LinkedHashMap<String,Object>();row.put("id",s.id.toString());row.put("created",s.created.toString());row.put("closed",s.closed.toString());row.put("day",com.marketai.audit.Candles.day(s.created).toString());row.put("strategy",s.strategy);row.put("symbol",s.underlyingSymbol);row.put("netR",ShadowTracker.netR(s));row.put("facts",s.facts);rows.add(row);
+        }
+        write(folder.resolve("trades.json"),rows);
+    }
     private void exportLabs(List<ShadowTracker.Shadow> closed) {
         var out = new ArrayList<Map<String, Object>>();
         for (var lab : LABS) {
@@ -502,6 +510,7 @@ public class LocalLearning {
             tradingDays = (int) rows.stream().map(x -> x.get("created").toString().substring(0, 10)).distinct().count();
             exportSkipped();
             exportLabs(closedTrades);
+            exportFlowResearch(closedTrades);
 
             scannedTrades = scanned;
             excludedTrades = excluded;

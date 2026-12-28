@@ -339,12 +339,17 @@
  let duoSig='';duoBox.hidden=true;
  function paintDuo(d){const t=d&&d.flowTest;if(!t)return;const sig=JSON.stringify(t);if(sig===duoSig)return;duoSig=sig;duoBox.hidden=false;
   const a=t.normal||{},b=t.flow||{},y=t.today||{},r=v=>v==null?'–':(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2)+' of the risk',inr=v=>v==null?'–':signed(v);
-  const text={EARLY:`Too early to judge. Both need ${t.needed} finished trades; the first has ${a.trades||0}, the second ${b.trades||0}.`,UNCLEAR:'No clear difference so far.',BETTER:'The order-flow rule is clearly doing better so far.',WORSE:'The order-flow rule is clearly doing worse so far.'}[t.verdict]||'';
+  const text={RESEARCH_ONLY:'Descriptive comparison only; opportunities are not paired.',EARLY:`Too early to judge. Both need ${t.needed} finished trades; the first has ${a.trades||0}, the second ${b.trades||0}.`,UNCLEAR:'No clear difference so far.',BETTER:'The order-flow rule is clearly doing better so far.',WORSE:'The order-flow rule is clearly doing worse so far.'}[t.verdict]||'';
   const seen=y.setups?`Today the second one found ${y.setups} setups: ${y.taken||0} taken, ${y.refused||0} left out because order flow disagreed${y.unknown?`, ${y.unknown} because order flow was not known`:''}${y.other?`, ${y.other} for other reasons`:''}.`:'The second one has found no setup yet today.';
   const l=(t.recent||[]).map(x=>[tradeName(x.symbol),x.outcome,x.agree==null?'–':Math.round(x.agree*100)+'% agreed',inr(x.netInr)]);
   duoBox.replaceChildren(...[el('h2',null,'Two paper scalpers, side by side'),el('p','viewlead','Both use the same setups, stops and targets. The second takes a trade only when at least 4 order-flow signs agree. Both on paper only, results after charges.'),
    table(['','Finished','Won','Total','Per trade','Average result'],[['Normal scalper',String(a.trades||0),String(a.won||0),inr(a.trades?a.netInr:null),inr(a.perTradeInr),r(a.perTradeR)],['With order flow',String(b.trades||0),String(b.won||0),inr(b.trades?b.netInr:null),inr(b.perTradeInr),r(b.perTradeR)]],''),
    el('p','msub',el('b',null,text),t.since?' Counted since '+new Date(t.since+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' for both.':'',t.overBudget?` ${t.overBudget} trades are left out because one lot was above your risk limit.`:''),el('p','msub',seen+(y.last?' Latest: '+y.last+'.':'')),
+   table(['Metric','Normal','Order flow'],[['Profit factor',a.profitFactor??'–',b.profitFactor??'–'],['Max drawdown',inr(a.maxDrawdownInr),inr(b.maxDrawdownInr)],['Win %',a.winPct==null?'–':a.winPct.toFixed(1),b.winPct==null?'–':b.winPct.toFixed(1)],['Holding minutes',a.holdingMinutes==null?'–':a.holdingMinutes.toFixed(1),b.holdingMinutes==null?'–':b.holdingMinutes.toFixed(1)]],''),
+   table(['Rejection reason','Count'],Object.entries(y).filter(([k])=>k.startsWith('reason:')).map(([k,v])=>[k.slice(7),String(v)]),''),
+   t.research?el('h3',null,'Paired filter research (same simulated fill)'):null,
+   t.research?table(['Pairs','Accepted','Baseline R','Filtered R','Avoided loss R','Missed gain R'],[[t.research.pairs,t.research.accepted,r(t.research.baselineR),r(t.research.filteredR),r(t.research.avoidedLossR),r(t.research.missedGainR)]],''):null,
+   t.research?table(['Independent strategy / index','Verified trades','Mean R'],Object.entries(t.research.strategies||{}).map(([k,v])=>[k,String(v.trades),r(v.meanR)]),''):null,
    (t.open||[]).length?el('p','msub','Open now: '+t.open.map(x=>tradeName(x.symbol)).join(', ')):null,
    l.length?el('h3',null,'Its last trades'):null,l.length?table(['Contract','Ended by','Order flow','Result'],l,''):null].filter(Boolean))}
  let localSig='';localBox.hidden=true;

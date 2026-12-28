@@ -25,6 +25,36 @@ public final class FlowScalper {
         return with >= MIN_SIGNS ? null : "only " + with + " of " + f.n() + " signs agree";
     }
 
+    /** Group correlated signs; a group with conflicting votes is neutral. */
+    public static int groups(FlowSigns.Flow f, boolean put) {
+        if (f == null) return 0;
+        int[] votes = new int[3];
+        for (var sign : f.signs()) {
+            int i = switch (sign.name()) { case "average price", "busiest price" -> 0; case "buyers", "buying balance" -> 1; case "waiting orders" -> 2; default -> -1; };
+            if (i >= 0) votes[i] += sign.dir() * (put ? -1 : 1);
+        }
+        return (int) Arrays.stream(votes).filter(v -> v > 0).count();
+    }
+    public static String entryBlocker(FlowBoard.EntryFlow evidence, boolean put) {
+        if (evidence == null) return "NO_FLOW";
+        if (evidence.problem() != null) return evidence.problem();
+        String reason = blocker(evidence.flow(), put);
+        if (reason != null) return reason;
+        return groups(evidence.flow(), put) < 2 ? "INSUFFICIENT_FLOW_GROUPS" : null;
+    }
+    /** Research-only alternative, never used to authorize an order. */
+    public static boolean adaptive(FlowBoard.EntryFlow e, boolean put, String family) {
+        if (e == null || e.problem() != null || e.flow() == null) return false;
+        if (!Set.of("PULLBACK", "RETEST", "RANGE").contains(family)) return entryBlocker(e, put) == null;
+        return groups(e.flow(), put) >= 2 && (put ? e.flow().down() : e.flow().up()) >= 3 && e.recentDelta() != null && e.recentDelta() * (put ? -1 : 1) > .1;
+    }
+    public static double netRewardRisk(com.marketai.strategy.TradePlanner.Plan p) {
+        if (p.quantity() <= 0 || !(p.premiumStop() < p.entry() && p.entry() < p.premiumTarget())) return Double.NaN;
+        var cost = com.marketai.audit.CostModel.forKey(p.optionKey());
+        double reward = (p.premiumTarget()-p.entry())*p.quantity()-cost.roundTrip(p.entry(),p.premiumTarget(),p.quantity());
+        double risk = (p.entry()-p.premiumStop())*p.quantity()+cost.roundTrip(p.entry(),p.premiumStop(),p.quantity());
+        return reward/risk;
+    }
     public static boolean mine(ShadowTracker.Shadow s) { return AiTrader.FLOW_SCALP.equals(s.strategy); }
 
     /** Trades of the second scalper today on one index. */
@@ -37,7 +67,13 @@ public final class FlowScalper {
     private static Map<String, Object> side(List<ShadowTracker.Shadow> l) {
         double net = 0, r = 0; int won = 0; for (var s : l) { double x = ShadowTracker.netInr(s); net += x; r += ShadowTracker.netR(s); if (x > 0) won++; }
         var m = new LinkedHashMap<String, Object>(); m.put("trades", l.size()); m.put("won", won); m.put("netInr", net);
-        m.put("perTradeInr", l.isEmpty() ? null : net / l.size()); m.put("perTradeR", l.isEmpty() ? null : r / l.size()); return m;
+        m.put("perTradeInr", l.isEmpty() ? null : net / l.size()); m.put("perTradeR", l.isEmpty() ? null : r / l.size());
+        double gains=0, losses=0, equity=0, peak=0, drawdown=0, minutes=0; int timed=0;
+        for(var t:l.stream().sorted(Comparator.comparing(x -> x.closed, Comparator.nullsLast(Comparator.naturalOrder()))).toList()) {
+            double x=ShadowTracker.netInr(t); gains+=Math.max(0,x); losses+=Math.max(0,-x); equity+=x; peak=Math.max(peak,equity); drawdown=Math.max(drawdown,peak-equity);
+            if(t.closed!=null&&t.created!=null){minutes+=java.time.Duration.between(t.created,t.closed).toSeconds()/60.0;timed++;}
+        }
+        m.put("profitFactor",losses>0?gains/losses:null);m.put("maxDrawdownInr",l.isEmpty()?null:drawdown);m.put("winPct",l.isEmpty()?null:100.0*won/l.size());m.put("holdingMinutes",timed==0?null:minutes/timed);return m;
     }
 
     /** Both scalpers over the same days: from the day of the second one's first trade, same rule version, finished trades with a checked option price only. */
@@ -50,7 +86,7 @@ public final class FlowScalper {
             if (ShadowTracker.overBudget(s)) { aside++; continue; } // one lot was above the risk limit: not a trade that could have been made
             if (mine(s)) flow.add(s); else if (AiTrader.SCALP.equals(s.strategy) || AiTrader.SCALP_BIG.equals(s.strategy)) normal.add(s);
         }
-        var m = new LinkedHashMap<String, Object>(); m.put("since", from == null ? null : from.toString()); m.put("needed", NEEDED); m.put("overBudget", aside); m.put("normal", side(normal)); m.put("flow", side(flow)); m.put("verdict", verdict(normal, flow));
+        var m = new LinkedHashMap<String, Object>(); m.put("since", from == null ? null : from.toString()); m.put("needed", NEEDED); m.put("overBudget", aside); m.put("normal", side(normal)); m.put("flow", side(flow)); m.put("verdict", "RESEARCH_ONLY"); m.put("comparisonMethod", "Unpaired descriptive results; not evidence of superiority");
         m.put("open", open.stream().filter(FlowScalper::mine).map(s -> { var x = new LinkedHashMap<String, Object>(); x.put("symbol", s.symbol); x.put("created", s.created == null ? null : s.created.toString()); return x; }).toList());
         var last = closed.stream().filter(FlowScalper::mine).sorted(Comparator.comparing((ShadowTracker.Shadow s) -> s.closed).reversed()).limit(5).toList();
         m.put("recent", last.stream().map(s -> { var x = new LinkedHashMap<String, Object>(); x.put("symbol", s.symbol); x.put("closed", String.valueOf(s.closed)); x.put("outcome", s.outcome); x.put("netInr", ShadowTracker.netInr(s)); x.put("agree", s.facts == null ? null : s.facts.get("flowAgree")); return x; }).toList());
