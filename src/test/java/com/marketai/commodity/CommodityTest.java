@@ -198,9 +198,14 @@ class CommodityTest {
 
     static final class Tick extends Clock { Instant now; Tick(Instant t) { now = t; } @Override public ZoneId getZone() { return ZoneOffset.UTC; } @Override public Clock withZone(ZoneId z) { return this; } @Override public Instant instant() { return now; } }
     record Desk(CommodityDesk desk, Tick clock, Notices notices, CommodityConfig k) { }
-    static Desk desk() { var k = new CommodityConfig(); k.maxRisk = 9000; k.dailyLoss = 30_000; k.globalWindow = "off"; var c = new Tick(T); var n = new Notices(new NoJournal()); var w = new InventoryWatch(k, u -> ""); return new Desk(new CommodityDesk(k, new CommodityData(null, null, null), w, new PaperBroker(k), n, null, new NoJournal(), c), c, n, k); }
+    static Desk desk() { var k = new CommodityConfig(); k.maxRisk = 9000; k.dailyLoss = 30_000; k.globalWindow = "off"; var c = new Tick(T); var n = new Notices(new NoJournal()); var w = new InventoryWatch(k, u -> ""); var d = new CommodityDesk(k, new CommodityData(null, null, null), w, new PaperBroker(k), n, null, new NoJournal(), c); d.catchUp(T); return new Desk(d, c, n, k); }
     static CommodityBroker.Quote quote(double p, Instant now) { return new CommodityBroker.Quote(p, p - 1, p + 1, 1000, 1000, now, now, 1000, 1000); }
 
+    @Test void oneLotAtTheBestPriceIsEnoughToFill() {
+        var b = new PaperBroker(new CommodityConfig()); java.util.function.BiFunction<Integer, double[], CommodityBroker.Fill> f = (age, qty) -> b.open(CRUDE, 1, new CommodityBroker.Quote(5000, 4999, 5001, 7702, 6397, T.minusSeconds(age), T, qty[0], qty[1]), T);
+        assertNull(f.apply(5, new double[]{1, 1}).problem(), "MCX counts quantity in lots"); assertNull(f.apply(40, new double[]{0, 2}).problem(), "a buyer needs a seller; 40 seconds without a trade is normal in a mini contract");
+        assertNotNull(f.apply(5, new double[]{3, 0}).problem()); assertNotNull(f.apply(70, new double[]{9, 9}).problem());
+    }
     @Test void deskOpensOnceManagesAndLogs() {
         int opened = 0, refused = 0;
         for (long seed = 1; seed <= 30 && opened < 5; seed++) {
@@ -213,9 +218,9 @@ class CommodityTest {
             refused += x.desk().state().refusals.size(); if (x.desk().state().trades.isEmpty()) continue; opened++;
             var t = x.desk().state().trades.get(0); int same = x.desk().state().trades.size(); x.desk().look(CRUDE, l, x.clock().now); assertEquals(same, x.desk().state().trades.size(), "the same cross never gives a second trade");
             assertEquals(1, t.lots); assertTrue(t.checks.stream().allMatch(Check::passed)); assertTrue(t.side * (t.target - t.entry) >= 3 * t.risk - 1e-6); assertFalse(t.why.isBlank()); assertFalse(t.fibonacci.isEmpty());
-            var now = x.clock().now.plusSeconds(10); x.desk().onQuotes(Map.of("K", quote(t.entry + t.side * Math.ceil(2 * t.risk), now)), now); assertEquals(t.entry, t.stop, 1e-9); assertTrue(t.open());
+            var now = x.clock().now.plusSeconds(10); x.desk().onQuotes(Map.of("K", quote(t.entry + t.side * (Math.ceil(2 * t.risk) + 1), now)), now); assertEquals(t.entry, t.stop, 1e-9); assertTrue(t.open());
             var old = new CommodityBroker.Quote(t.entry - t.side * 50, 1, 2, 1, 1, now.minusSeconds(900), now); x.desk().onQuotes(Map.of("K", old), now); assertTrue(t.open(), "an old price closes nothing");
-            now = now.plusSeconds(5); x.desk().onQuotes(Map.of("K", quote(t.target, now)), now); assertEquals("Target reached", t.exitReason);
+            now = now.plusSeconds(5); x.desk().onQuotes(Map.of("K", quote(t.target + t.side * 2, now)), now); assertEquals("Target reached", t.exitReason);
             assertTrue(x.notices().view(50).toString().length() > 0); x.clock().now = now; var v = x.desk().view(); assertEquals(4, ((List<?>) v.get("cards")).size()); assertTrue(((List<?>) x.desk().chart("CRUDE").get("candles")).size() > 100);
         }
         assertTrue(opened >= 3, opened + " opened"); assertTrue(refused > 0, "refused signals are logged");

@@ -7,6 +7,8 @@ import java.time.Instant;
  * A later real-money phase would add a second version here, with its own switch and its own checks.
  */
 public interface CommodityBroker {
+    /** Seconds since the last trade in the contract. The buyer's and seller's prices themselves must be newer (see fresh); mini contracts can go half a minute without a trade. */
+    int TRADED_WITHIN = 60;
     record Quote(double last, double bid, double ask, double volume, double oi, Instant tradedAt, Instant seenAt, double bidQty, double askQty) {
         Quote(double last, double bid, double ask, double volume, double oi, Instant tradedAt, Instant seenAt) { this(last, bid, ask, volume, oi, tradedAt, seenAt, 0, 0); }
         boolean fresh(Instant now, int seconds) { return last > 0 && seenAt != null && !seenAt.isAfter(now) && seenAt.plusSeconds(10).isAfter(now) && tradedAt != null && !tradedAt.isAfter(now) && tradedAt.plusSeconds(seconds).isAfter(now); }

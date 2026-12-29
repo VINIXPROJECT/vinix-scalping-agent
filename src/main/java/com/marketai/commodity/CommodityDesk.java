@@ -93,9 +93,9 @@ public class CommodityDesk {
         for (var l : live.values()) if (l.contract != null && q.containsKey(l.contract.key())) l.quote = q.get(l.contract.key());
         for (var t : List.copyOf(state.trades)) {
             if (!t.open()) continue; var s = CommoditySpec.of(t.commodity); var x = q.get(t.contractKey); var end = squareOff(t, now);
-            if (end != null && !now.isBefore(end)) { if (x != null && x.fresh(now, 15) && Double.isFinite(x.spreadPct())) { t.last = x.last(); double p = t.side > 0 ? x.bid() > 0 ? x.bid() : x.last() : x.ask() > 0 ? x.ask() : x.last(); tell(t, TradeManager.close(t, TradeManager.slip(t, p, k, s), now, "End of the trading day", k, s), now); } else if (Duration.between(end, now).toMinutes() >= 10) { t.estimatedExit = true; tell(t, TradeManager.close(t, TradeManager.slip(t, t.last, k, s), end, "End of the trading day (last known price)", k, s), now); } continue; }
+            if (end != null && !now.isBefore(end)) { if (x != null && x.fresh(now, CommodityBroker.TRADED_WITHIN) && Double.isFinite(x.spreadPct())) { t.last = x.last(); double p = t.side > 0 ? x.bid() > 0 ? x.bid() : x.last() : x.ask() > 0 ? x.ask() : x.last(); tell(t, TradeManager.close(t, TradeManager.slip(t, p, k, s), now, "End of the trading day", k, s), now); } else if (Duration.between(end, now).toMinutes() >= 10) { t.estimatedExit = true; tell(t, TradeManager.close(t, TradeManager.slip(t, t.last, k, s), end, "End of the trading day (last known price)", k, s), now); } continue; }
             /* a price nobody traded recently is not proof that a stop or target was hit */
-            if (x != null && x.fresh(now, 15) && Double.isFinite(x.spreadPct()) && x.tradedAt().isAfter(t.openedAt)) { double executable = t.side > 0 ? x.bid() : x.ask(); for (var e : TradeManager.price(t, executable, now, k, s)) tell(t, e, now); if (t.open() && Duration.between(t.openedAt, now).toMinutes() >= k.maxHoldingMinutes) tell(t, TradeManager.close(t, TradeManager.slip(t, executable, k, s), now, "Time limit", k, s), now); }
+            if (x != null && x.fresh(now, CommodityBroker.TRADED_WITHIN) && Double.isFinite(x.spreadPct()) && x.tradedAt().isAfter(t.openedAt)) { double executable = t.side > 0 ? x.bid() : x.ask(); for (var e : TradeManager.price(t, executable, now, k, s)) tell(t, e, now); if (t.open() && Duration.between(t.openedAt, now).toMinutes() >= k.maxHoldingMinutes) tell(t, TradeManager.close(t, TradeManager.slip(t, executable, k, s), now, "Time limit", k, s), now); }
             if (t.open() && Duration.between(savedAt, now).toSeconds() >= 30) dirty = true;
         }
     }
@@ -117,7 +117,7 @@ public class CommodityDesk {
         var s = CommoditySpec.of(t.commodity); var end = squareOff(t, now); var from = t.checkedTo == null ? t.openedAt : t.checkedTo; Ohlcv before = null;
         for (var b : bars) {
             var stop = b.time().plusSeconds(60L * t.frame); if (b.time().isBefore(from) || stop.isAfter(now)) continue; if (end != null && !b.time().isBefore(end)) break; before = b;
-            t.estimatedExit = true; for (var e : TradeManager.candle(t, b.open(), b.high(), b.low(), b.close(), stop, k, s)) tell(t, e, stop); if (!t.open()) return;
+            for (var e : TradeManager.candle(t, b.open(), b.high(), b.low(), b.close(), stop, k, s)) tell(t, e, stop); if (!t.open()) { t.estimatedExit = true; return; } // still open: its exit will be a real price
         }
         if (end != null && !now.isBefore(end)) { t.estimatedExit = true; tell(t, TradeManager.close(t, TradeManager.slip(t, before == null ? t.last > 0 ? t.last : t.entry : before.close(), k, s), end, "End of the trading day (the app was off, closed afterwards)", k, s), now); }
     }
