@@ -280,7 +280,7 @@ commodity:
   enabled: ${COMMODITY_ENABLED:true}
   mode: paper                   # the only mode in this phase; any other word stops new trades (it does not switch real orders on)
   telegram: ${COMMODITY_TELEGRAM:true}
-  candle-minutes: ${COMMODITY_CANDLE_MINUTES:5}   # 5 or 15
+  candle-minutes: ${COMMODITY_CANDLE_MINUTES:15}  # 5 or 15 (was 5 until 29 Dec 2026)
   strategy: ${COMMODITY_STRATEGY:ema-cross}   # ema-cross = buy only: 50 EMA cross, confirmed by a bullish candle or a pullback, stop at the close of the crossing candle (since 29 Dec 2026)
                                 # ema-fib = the older rules (buy and sell, with momentum, volume and Fibonacci). "confirm", "fibonacci" and "stop.structure-candles" below are only for those
   cross:                        # only for ema-cross

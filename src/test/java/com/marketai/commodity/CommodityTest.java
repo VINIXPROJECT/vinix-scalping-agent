@@ -199,7 +199,8 @@ class CommodityTest {
     static final class Tick extends Clock { Instant now; Tick(Instant t) { now = t; } @Override public ZoneId getZone() { return ZoneOffset.UTC; } @Override public Clock withZone(ZoneId z) { return this; } @Override public Instant instant() { return now; } }
     record Desk(CommodityDesk desk, Tick clock, Notices notices, CommodityConfig k) { }
     static Desk desk() { return desk(EmaFibStrategy.ID); }
-    static Desk desk(String rule) { var k = new CommodityConfig(); k.strategy = rule; k.maxRisk = 9000; k.dailyLoss = 30_000; k.globalWindow = "off"; var c = new Tick(T); var n = new Notices(new NoJournal()); var w = new InventoryWatch(k, u -> ""); var d = new CommodityDesk(k, new CommodityData(null, null, null), w, new PaperBroker(k), n, null, new NoJournal(), c); d.catchUp(T); return new Desk(d, c, n, k); }
+    static Desk desk(String rule) { return desk(rule, 5); }
+    static Desk desk(String rule, int frame) { var k = new CommodityConfig(); k.strategy = rule; k.frame = frame; k.maxRisk = 9000; k.dailyLoss = 30_000; k.globalWindow = "off"; var c = new Tick(T); var n = new Notices(new NoJournal()); var w = new InventoryWatch(k, u -> ""); var d = new CommodityDesk(k, new CommodityData(null, null, null), w, new PaperBroker(k), n, null, new NoJournal(), c); d.catchUp(T); return new Desk(d, c, n, k); }
     static CommodityBroker.Quote quote(double p, Instant now) { return new CommodityBroker.Quote(p, p - 1, p + 1, 1000, 1000, now, now, 1000, 1000); }
 
     @Test void oneLotAtTheBestPriceIsEnoughToFill() {
