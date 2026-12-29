@@ -30,6 +30,7 @@ public class ExecutionLedger {
  }
  private final Map<String,ExitPlan> plans=new HashMap<>();
  /** Moves the underlying exit level in the trade's favour only (never loosens it). Used by the Executioner's trailing stop. Returns true when it moved. */
+ @org.springframework.beans.factory.annotation.Autowired(required=false) private com.marketai.phase4.RunHealth health=new com.marketai.phase4.RunHealth(); // only told what happened
  public synchronized boolean raiseUnderlyingStop(String candidate,double newStop){
   var p=plans.get(candidate);if(p==null||p.underlyingKey()==null||!Double.isFinite(newStop))return false;
   boolean ce="CE".equals(p.direction());if(ce?newStop<=p.underlyingStop():newStop>=p.underlyingStop())return false;
@@ -166,5 +167,6 @@ public class ExecutionLedger {
     if(fresh)submit(buy.candidate(),key,"SELL",qty,t.bid(),"LIMIT",BigDecimal.ZERO);else alert("Exit waiting for fresh bid");
    }else{var tick=tickSizes.get(buy.candidate());require(tick!=null&&tick.signum()>0,"Missing persisted tick size; manual protection required");var trigger=BigDecimal.valueOf(buy.average()).multiply(BigDecimal.valueOf(plan.stopRatio())).divide(tick,0,java.math.RoundingMode.CEILING).multiply(tick);var limit=trigger.subtract(tick);require(limit.signum()>0,"Stop price too low");submit(buy.candidate(),key,"SELL",uncovered,limit,"SL",trigger);}
   }
- }catch(Exception e){reconciled=false;pnlAvailable=false;note=e.getMessage()==null?"Reconciliation failed":e.getMessage();if(busy())alert(note);}}
+   health.ok("Broker exits",busy()?5:0);
+ }catch(Exception e){if(busy())health.fail("Broker exits","-","checking real positions",e);reconciled=false;pnlAvailable=false;note=e.getMessage()==null?"Reconciliation failed":e.getMessage();if(busy())alert(note);}}
 }

@@ -87,7 +87,7 @@ public class LocalLearning {
     private Prediction estimateFlow(String strategy,Map<String,Double> facts) {
         if(facts==null)return null;
         String name=strategy.substring(com.marketai.flow.FlowResearch.PREFIX.length());
-        if(!Set.of("paired","ORDER_BLOCK_RETEST","CVD_DIVERGENCE","FLOW_MOMENTUM","VWAP_FLOW_RECLAIM","POC_BREAKOUT","LIQUIDITY_SWEEP","FLOW_REVERSAL","FLOW_ABSORPTION").contains(name))return null;
+        if(!Set.of("paired","ORDER_BLOCK_RETEST","CVD_DIVERGENCE","FLOW_MOMENTUM","VWAP_FLOW_RECLAIM","POC_BREAKOUT","LIQUIDITY_SWEEP","FLOW_REVERSAL","FLOW_ABSORPTION","THREE_OF_FIVE","THREE_OF_FIVE_5M","ROLLING_FOUR_OF_FIVE","FOUR_OF_FIVE_15S","FOUR_OF_FIVE_30S","FOUR_OF_FIVE_45S","FOUR_OF_FIVE_DEPTH").contains(name))return null;
         try {
             var folder=dir.resolve("orderflow").resolve(name);
             for(String file:List.of("approved.json","previous-approved.json")) {
@@ -105,13 +105,26 @@ public class LocalLearning {
             return null;
         }catch(Exception e){return null;} // research only; never authorizes or blocks an order
     }
+    /** Trades of earlier rules are never mixed into the training of today's rules, but they are not lost either: one file for each version, for study. */
+    private void keepOldVersions(List<ShadowTracker.Shadow> closed) {
+        var by = new TreeMap<String, List<Map<String, Object>>>();
+        for (var s : closed) if (AiTrader.SCALP.equals(s.strategy) && s.version != null && !LocalAgents.VERSION.equals(s.version) && s.facts != null && ShadowTracker.trainable(s) && s.entry > s.premiumStop && s.quantity > 0) {
+            var values = new ArrayList<Double>(); for (double v : features(s.facts, s.underlyingSymbol, s.direction, s.regime, s.family)) values.add(Double.isFinite(v) ? v : null);
+            by.computeIfAbsent(s.version.replaceAll("[^A-Za-z0-9._-]", "_"), k -> new ArrayList<>()).add(row(s.id.toString(), s.created, s.closed, values, s.facts, ShadowTracker.netR(s), s.family, s.regime, s.underlyingSymbol, s.direction));
+        }
+        if (by.isEmpty()) return;
+        try { var folder = dir.resolve("earlier-versions"); Files.createDirectories(folder); for (var e : by.entrySet()) write(folder.resolve("trades-" + e.getKey() + ".json"), e.getValue()); } catch (Exception e) { log.warn("[LOCAL-ML] Trades of earlier rules were not exported: {}", e.getMessage()); }
+    }
     private void exportFlowResearch(List<ShadowTracker.Shadow> closed) throws java.io.IOException {
         var folder=dir.resolve("orderflow"); Files.createDirectories(folder);
         var rows=new ArrayList<Map<String,Object>>();
-        for(var s:closed) if(com.marketai.flow.FlowResearch.eligible(s)&&!s.borrowedPremium&&s.id!=null){
-            var row=new LinkedHashMap<String,Object>();row.put("id",s.id.toString());row.put("created",s.created.toString());row.put("closed",s.closed.toString());row.put("day",com.marketai.audit.Candles.day(s.created).toString());row.put("strategy",s.strategy);row.put("symbol",s.underlyingSymbol);row.put("netR",ShadowTracker.netR(s));row.put("facts",s.facts);rows.add(row);
+        var kept=new LinkedHashMap<String,Map<String,Object>>();var file=folder.resolve("trades.json");
+        // trades leave the app's list after a while; what was already exported under the rules of today stays
+        if(Files.exists(file))try{for(var m:json.readValue(file.toFile(),new com.fasterxml.jackson.core.type.TypeReference<List<Map<String,Object>>>(){}))if(m.get("version")!=null&&m.get("version").equals(com.marketai.flow.FlowResearch.version(String.valueOf(m.get("strategy")))))kept.put(String.valueOf(m.get("id")),m);}catch(java.io.IOException e){log.warn("[LOCAL-ML] Earlier order-flow trades could not be read: {}",e.getMessage());}
+        for(var s:closed) if(s.id!=null&&!(com.marketai.flow.FlowResearch.eligible(s)&&ShadowTracker.trainable(s)))kept.remove(s.id.toString());else if(s.id!=null){
+            var row=new LinkedHashMap<String,Object>();row.put("id",s.id.toString());row.put("created",s.created.toString());row.put("closed",s.closed.toString());row.put("day",com.marketai.audit.Candles.day(s.created).toString());row.put("strategy",s.strategy);row.put("version",s.version);row.put("configId",s.configId);row.put("symbol",s.underlyingSymbol);row.put("netR",ShadowTracker.netR(s));row.put("facts",s.facts);kept.put(s.id.toString(),row);
         }
-        write(folder.resolve("trades.json"),rows);
+        rows.addAll(kept.values());if(rows.size()>20000)rows=new ArrayList<>(rows.subList(rows.size()-20000,rows.size()));write(file,rows);
     }
     private void exportLabs(List<ShadowTracker.Shadow> closed) {
         var out = new ArrayList<Map<String, Object>>();
@@ -120,7 +133,7 @@ public class LocalLearning {
             try {
                 Path folder = dir.resolve(lab.folder()); Files.createDirectories(folder); var rows = new ArrayList<Map<String, Object>>();
                 for (var s : closed) {
-                    if (!lab.strategy().equals(s.strategy) || !lab.version().equals(s.version) || s.facts == null || s.id == null || s.created == null || s.closed == null || !ShadowTracker.verified(s) || s.borrowedPremium || ShadowTracker.overBudget(s)) continue;
+                    if (!lab.strategy().equals(s.strategy) || !lab.version().equals(s.version) || s.facts == null || s.id == null || s.created == null || s.closed == null || !ShadowTracker.trainable(s)) continue;
                     Double net = ShadowTracker.netInr(s); double risk = (s.entry - s.premiumStop) * s.quantity; if (net == null || !(risk > 0) || !Double.isFinite(net / risk)) continue;
                     var x = new ArrayList<Double>(); for (double v : features(s.facts, s.underlyingSymbol, s.direction, s.regime, s.family)) x.add(Double.isFinite(v) ? v : null);
                     var row = row(s.id.toString(), s.created, s.closed, x, s.facts, net / risk, s.family, s.regime, s.underlyingSymbol, s.direction); var flow = new ArrayList<Double>();
@@ -482,8 +495,7 @@ public class LocalLearning {
                         || s.version == null
                         || !s.version.equals(LocalAgents.VERSION) // other rules made other trades
                         || s.facts == null
-                        || !ShadowTracker.verified(s)
-                        || s.borrowedPremium
+                        || !ShadowTracker.trainable(s)
                         || s.riskScale != 1.0) {
 
                     excluded++;
@@ -541,7 +553,7 @@ public class LocalLearning {
             // Export even when there are zero trades.
             write(output, rows);
             tradingDays = (int) rows.stream().map(x -> x.get("created").toString().substring(0, 10)).distinct().count();
-            exportSkipped();
+            exportSkipped(); keepOldVersions(closedTrades);
             exportLabs(closedTrades);
             exportFlowResearch(closedTrades);
 

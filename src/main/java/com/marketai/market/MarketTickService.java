@@ -19,7 +19,7 @@ public class MarketTickService implements MarketTickHandler {
         aggregator.onTick(tick);
         for (var l : listeners) try { l.accept(tick); } catch (RuntimeException ignored) { } // a listener can never hold up prices
     }
-    public void clear(java.util.Collection<String> keys){keys.forEach(latest::remove);}
+    public void clear(java.util.Collection<String> keys){keys.forEach(latest::remove);keys.forEach(ladders::remove);}
     public MarketTick fresh(String key) { var t=latest.get(key); var now=java.time.Instant.now(); return t!=null && t.ltp().signum()>0 && java.time.Duration.between(t.receivedTime(),now).abs().toMillis()<=5000 && java.time.Duration.between(t.exchangeTime(),now).abs().toMillis()<=10000 ? t:null; }
     /** Time decay (per day), gamma and vega of an option, as last sent by the feed. */
     public record Greeks(double theta,double gamma,double vega,java.time.Instant at) {}
@@ -36,6 +36,15 @@ public class MarketTickService implements MarketTickHandler {
     @Override public void onBook(String key,double average,double buyers,double sellers,double previousClose) { books.put(key,new Book(average,buyers,sellers,previousClose,java.time.Instant.now())); }
     /** Null when never sent or not within the last three minutes. */
     public Book book(String key) { var b=books.get(key); return b==null||b.at().isBefore(java.time.Instant.now().minusSeconds(180))?null:b; }
+    private final FeedLine line = new FeedLine();
+    public FeedLine line() { return line; }
+    @Override public void onLine(boolean up,String why) { line.change(up,why,java.time.Instant.now()); }
+    private final Map<String, Ladder> ladders = new ConcurrentHashMap<>();
+    @Override public void onLadder(String key,Ladder ladder) { ladders.put(key,ladder); }
+    /** Null when never sent or older than five seconds: depth is only worth something while it stands. */
+    public Ladder ladder(String key) { var l=ladders.get(key); return l==null||l.at().isBefore(java.time.Instant.now().minusSeconds(5))?null:l; }
+    /** The order book as last sent, however old: its age is judged by the one who uses it (see Moment). */
+    public Ladder lastLadder(String key) { return ladders.get(key); }
     public MarketTick latest(String key) { return latest.get(key); }
     public Map<String, MarketTick> snapshot() { return Map.copyOf(latest); }
 }

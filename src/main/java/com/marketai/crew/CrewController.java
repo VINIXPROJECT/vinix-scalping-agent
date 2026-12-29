@@ -76,7 +76,7 @@ public class CrewController {
                         + "; auto-trading " + (auto.on() ? "on" : "off"));
                 case "News analyst" -> o.put("fact", news.enabled() ? news.status().get("headlines") + " headlines loaded" : "News feeds switched off");
                 case "Portfolio manager" -> o.put("fact", "Desk " + (ai.mode() == AiTrader.Mode.OFF ? "off (AI trader is Off)" : "on with the Analyst"));
-                case "Chronicler" -> o.put("fact", lessons.count() + " lessons, " + lessons.allFilters().size() + " skip filters");
+                case "Chronicler" -> o.put("fact", lessons.count() + " lessons, " + lessons.allFilters().stream().filter(f -> "BLOCK".equals(f.level())).count() + " blocks");
                 default -> { }
             }
         }
@@ -89,7 +89,7 @@ public class CrewController {
         var ev = executioner.evidence();
         var tr = new LinkedHashMap<String, Object>();
         tr.put("enabled", executioner.enabled()); tr.put("tracked", ev.tracked()); tr.put("avgR", Math.round(ev.avgR() * 100) / 100.0);
-        tr.put("avgRTrail", Math.round(ev.avgRTrail() * 100) / 100.0); tr.put("proven", ev.proven()); tr.put("needed", ExitPolicy.MIN_TRADES);
+        tr.put("avgRTrail", Math.round(ev.avgRTrail() * 100) / 100.0); tr.put("proven", !executioner.approvedFor().isEmpty()); tr.put("firstGate", ev.proven()); tr.put("approvedFor", executioner.approvedFor()); tr.put("needed", ExitPolicy.MIN_TRADES);
         m.put("trailing", tr);
         m.put("kill", Map.of("halted", paper.halted(), "liveOrdersOn", liveOn));
         try { m.put("researcher", researcher.status()); } catch (RuntimeException ignored) { }

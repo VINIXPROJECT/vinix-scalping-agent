@@ -35,6 +35,9 @@ public class UpstoxWebSocketClient {
         this.http=upstoxWebClient; this.properties=properties; this.tokens=tokens; this.handler=handler;
     }
 
+    /** The one place where the state changes: everybody who keeps running totals hears about it at once. */
+    private void line(boolean up,String why) { if(connected.getAndSet(up)!=up) try{handler.onLine(up,why);}catch(RuntimeException ignored){} }
+
     public synchronized void connectAndSubscribe(List<String> instrumentKeys) {
         if (tokens.requireToken()==null || tokens.requireToken().isBlank())
             throw new IllegalStateException("UPSTOX_ACCESS_TOKEN is not configured");
@@ -60,7 +63,7 @@ public class UpstoxWebSocketClient {
                                     "instrumentKeys", instrumentKeys)));
                     // Upstox V3 expects the subscription request as a binary WebSocket frame.
                     send(ByteBuffer.wrap(request.getBytes(StandardCharsets.UTF_8)));
-                    if(socket==this)connected.set(true);
+                    if(socket==this)line(true,null);
                 } catch (Exception e) { onError(e); }
             }
             @Override public void onMessage(ByteBuffer bytes) {
@@ -77,6 +80,7 @@ public class UpstoxWebSocketClient {
                                     : feed.hasFirstLevelWithGreeks()
                                         ? feed.getFirstLevelWithGreeks().getLtpc() : null;
                         if (ltpc == null || ltpc.getLtp() <= 0) return;
+                        Instant now=Instant.now(); // one time for everything that came together
                         long volume=0; double bid=0, ask=0; long bidQ=0, askQ=0; double oi=0, delta=0, iv=0;
                         if (feed.hasFullFeed() && feed.getFullFeed().hasMarketFF()) {
                             var ff=feed.getFullFeed().getMarketFF();
@@ -86,6 +90,9 @@ public class UpstoxWebSocketClient {
                             if (ff.hasMarketLevel() && ff.getMarketLevel().getBidAskQuoteCount()>0) {
                                 var q=ff.getMarketLevel().getBidAskQuote(0);
                                 bid=q.getBidP(); ask=q.getAskP(); bidQ=q.getBidQ(); askQ=q.getAskQ();
+                                var bids=new java.util.ArrayList<com.marketai.market.Ladder.Level>();var asks=new java.util.ArrayList<com.marketai.market.Ladder.Level>();
+                                for(int i=0;i<ff.getMarketLevel().getBidAskQuoteCount();i++){var x=ff.getMarketLevel().getBidAskQuote(i);bids.add(new com.marketai.market.Ladder.Level(x.getBidP(),x.getBidQ()));asks.add(new com.marketai.market.Ladder.Level(x.getAskP(),x.getAskQ()));}
+                                handler.onLadder(key,new com.marketai.market.Ladder(bids,asks,now));
                             }
                         } else if (feed.hasFirstLevelWithGreeks()) {
                             var ff=feed.getFirstLevelWithGreeks();
@@ -94,9 +101,9 @@ public class UpstoxWebSocketClient {
                             if (ff.hasFirstDepth()) {
                                 bid=ff.getFirstDepth().getBidP(); ask=ff.getFirstDepth().getAskP();
                                 bidQ=ff.getFirstDepth().getBidQ(); askQ=ff.getFirstDepth().getAskQ();
+                                handler.onLadder(key,new com.marketai.market.Ladder(List.of(new com.marketai.market.Ladder.Level(bid,bidQ)),List.of(new com.marketai.market.Ladder.Level(ask,askQ)),now));
                             }
                         }
-                        Instant now=Instant.now();
                         Instant exchange=ltpc.getLtt()>0 ? Instant.ofEpochMilli(ltpc.getLtt()) : Instant.EPOCH;
                         handler.onTick(new MarketTick(key, BigDecimal.valueOf(ltpc.getLtp()),
                                 BigDecimal.valueOf(bid), BigDecimal.valueOf(ask), bidQ, askQ,
@@ -110,11 +117,11 @@ public class UpstoxWebSocketClient {
             }
             @Override public void onMessage(String message) { }
             @Override public void onClose(int code, String reason, boolean remote) {
-                if(socket==this)connected.set(false);
+                if(socket==this)line(false,"closed "+code+(reason==null||reason.isBlank()?"":" "+reason));
                 System.err.println("Upstox market WebSocket closed: " + code + " " + reason);
             }
             @Override public void onError(Exception ex) {
-                if(socket==this)connected.set(false);
+                if(socket==this)line(false,"error "+ex.getClass().getSimpleName());
                 System.err.println("Upstox market WebSocket error: " + ex.getMessage());
             }
         };
@@ -137,7 +144,7 @@ public class UpstoxWebSocketClient {
     public synchronized void disconnect() {
         var old=socket;
         socket=null;
-        connected.set(false);
+        line(false,"closed by the app to connect again");
         if(old!=null) old.close();
     }
 }

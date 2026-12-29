@@ -99,6 +99,17 @@ public class ShadowTracker {
         public boolean paperHours;
         /** Why it was taken, in words; null for older trades. */
         public String why;
+        /** The settings the order-flow rules ran with (see flow/FlowConfigs); null for other and older trades. */
+        public String configId;
+        /** When the index was last priced while the trade was open, and the longest time without a price. A stop or target reached in such a gap is seen too late, so the result is not what it would have been. */
+        public Instant lastSeen;
+        public double unseenSeconds;
+        /** For the exit rules on trial (ExitTrials): the option's delta and bid-ask gap at the entry, whether they are followed, and the result of each one that closed earlier. */
+        public double deltaAtEntry, spreadAtEntry = -1;
+        public boolean exitTrials;
+        public Map<String, Double> exits;
+        /** What the lessons said when it was taken: 0 nothing, 1 warning, 2 lower rank, 3 blocked. Null = not asked. */
+        public Integer lesson;
         /** Set when the other side of a Claude/local comparison chose not to trade ("SKIP"). */
         public String pairOther;
     }
@@ -112,6 +123,45 @@ public class ShadowTracker {
     public static String fillQuality(Shadow s) { return !s.pnlKnown ? "UNOBSERVED" : s.exitStale ? "ESTIMATED" : "VERIFIED"; }
 
     public static boolean verified(Shadow s) { return s.pnlKnown && !s.exitStale; }
+
+    /** Followed with the exit rules on trial: what each rule that closed earlier made (null = no price of the option at that moment). */
+    public synchronized void exitTrialsLast() { if (!items.isEmpty()) { var s = items.get(items.size() - 1); s.exitTrials = s.sellKey == null && s.entry > s.premiumStop && s.premiumStop > 0 && s.deltaAtEntry > 0 && s.spreadAtEntry >= 0; save(); } }
+    public synchronized void factsLast(Map<String, Double> more) { if (!items.isEmpty()) { var s = items.get(items.size() - 1); if (s.facts == null) s.facts = new LinkedHashMap<>(); s.facts.putAll(more); save(); } }
+    public synchronized void lessonLast(int level) { if (!items.isEmpty()) { items.get(items.size() - 1).lesson = level; save(); } }
+    /** One tick of the exit rules on trial. True when one of them closed. */
+    boolean trials(Shadow s, double px, boolean ce) {
+        if (!s.exitTrials || s.asTradedOutcome != null) return false; double move = ExitTrials.breakevenMove(s.entry, s.quantity, s.spreadAtEntry, s.deltaAtEntry, s.optionKey); boolean any = false;
+        for (var p : ExitTrials.ALL) {
+            if (s.exits != null && s.exits.containsKey(p.id())) continue; double at = ExitTrials.stop(p, ce, s.underlyingEntry, s.underlyingStop, s.bestUnderlying, move); if (at == s.underlyingStop || !(ce ? px <= at : px >= at)) continue;
+            var o = ticks.fresh(s.optionKey); if (s.exits == null) s.exits = new LinkedHashMap<>(); s.exits.put(p.id(), o == null || o.bid().signum() <= 0 ? null : net(s, o.bid().doubleValue()) / ((s.entry - s.premiumStop) * s.quantity)); any = true;
+        }
+        return any;
+    }
+    static final int MAX_UNSEEN = 60;
+    /** Good enough to learn from: closed on a real, recent price of the option itself, watched without a longer gap, and not an experiment above the budget. Anything estimated, old or never observed is out. */
+    public static boolean trainable(Shadow s) {
+        return "CLOSED".equals(s.status) && !"Not observed".equals(s.outcome) && verified(s) && s.asTradedKnown && s.asTradedExit > 0 && Double.isFinite(s.asTradedPnlInr) && !s.borrowedPremium && !overBudget(s) && s.unseenSeconds <= MAX_UNSEEN && s.id != null && s.created != null && s.closed != null && !s.closed.isBefore(s.created);
+    }
+    /** Results of trades that no longer fit into the list, by strategy, version and settings. */
+    public static class Sum { public String strategy, version, configId; public int trades, won; public double netInr, netR; public Instant from, to;
+        public void add(Shadow s) { Double i = netInr(s); if (i == null) return; trades++; if (i > 0) won++; netInr += i; netR += ShadowTracker.netR(s); if (from == null || s.created != null && s.created.isBefore(from)) from = s.created; if (to == null || s.created != null && s.created.isAfter(to)) to = s.created; } }
+    public record Archive(List<Sum> sums) {}
+    private final List<Sum> archive = new ArrayList<>();
+    static final int KEEP = 3000;
+    private int first(boolean copies) { for (int i = 0; i < items.size(); i++) if ("CLOSED".equals(items.get(i).status) && (!copies || isCrewCopy(items.get(i).strategy))) return i; return -1; }
+    /** The list has an end. Research copies leave first and are kept as totals, so many experiments can never push out the trades that count as proof. */
+    private void trim() {
+        boolean filed = false;
+        while (items.size() > KEEP) {
+            int i = first(true); if (i < 0) i = first(false); if (i < 0) i = 0; // a trade that is still open is only given up when there is nothing else
+            var s = items.remove(i); if (!isCrewCopy(s.strategy) || !verified(s) || overBudget(s)) continue; filed = true;
+            var sum = archive.stream().filter(a -> Objects.equals(a.strategy, s.strategy) && Objects.equals(a.version, s.version) && Objects.equals(a.configId, s.configId)).findFirst().orElse(null);
+            if (sum == null) { sum = new Sum(); sum.strategy = s.strategy; sum.version = s.version; sum.configId = s.configId; archive.add(sum); } sum.add(s);
+        }
+        if (filed) try { journal.save("shadow-archive-v1", new Archive(List.copyOf(archive))); } catch (RuntimeException ignored) { }
+    }
+    public synchronized List<Sum> archived() { return List.copyOf(archive); }
+    public synchronized void configLast(String id) { if (!items.isEmpty()) { items.get(items.size() - 1).configId = id; save(); } }
 
     /** Net rupees after charges the way live trading would have closed it, or null when the exit price is not verified. */
     public static Double netInr(Shadow s) {
@@ -148,12 +198,14 @@ public class ShadowTracker {
     private final List<Shadow> items = new ArrayList<>();
 
     @org.springframework.beans.factory.annotation.Autowired(required = false) private com.marketai.controller.NseOptionsController contracts;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) com.marketai.phase4.RunHealth health = new com.marketai.phase4.RunHealth();
     private Boolean indexExpiry(Shadow s) { try { return contracts == null ? null : contracts.expiresOn(s.underlyingKey, com.marketai.audit.Candles.day(s.created)); } catch (RuntimeException e) { return null; } }
 
     public ShadowTracker(MarketTickService ticks, Journal journal) {
         this.ticks = ticks;
         this.journal = journal;
         try { journal.load("shadow-trades-v1", Snapshot.class).ifPresent(s -> items.addAll(s.items())); } catch (RuntimeException ignored) { }
+        try { journal.load("shadow-archive-v1", Archive.class).ifPresent(a -> archive.addAll(a.sums())); } catch (RuntimeException ignored) { }
     }
 
     private void save() { try { journal.save("shadow-trades-v1", new Snapshot(List.copyOf(items))); } catch (RuntimeException ignored) { } }
@@ -164,9 +216,10 @@ public class ShadowTracker {
         s.id = id; s.symbol = symbol; s.optionKey = optionKey; s.underlyingKey = underlyingKey; s.underlyingSymbol = underlyingSymbol;
         s.direction = p.dir().name(); s.entry = p.entry(); s.premiumStop = p.premiumStop(); s.premiumTarget = p.premiumTarget();
         s.underlyingEntry = p.underlyingEntry(); s.underlyingStop = p.underlyingStop(); s.underlyingTarget = p.underlyingTarget();
-        s.created = Instant.now(); s.timeStop = p.timeStop(); s.quantity = p.quantity(); s.indexExpiry = indexExpiry(s); s.lots = p.lots();
+        s.created = Instant.now(); s.timeStop = p.timeStop(); s.quantity = p.quantity(); s.indexExpiry = indexExpiry(s); s.lots = p.lots(); s.deltaAtEntry = Math.abs(p.delta());
+        var q = ticks == null ? null : ticks.fresh(optionKey); if (q != null && q.bid() != null && q.ask() != null && q.bid().signum() > 0) s.spreadAtEntry = Math.max(0, q.ask().doubleValue() - q.bid().doubleValue());
         items.add(s);
-        if (items.size() > 2000) items.remove(0);
+        trim();
         save();
     }
 
@@ -188,7 +241,7 @@ public class ShadowTracker {
         s.underlyingEntry = p.underlyingEntry(); s.underlyingStop = p.underlyingStop(); s.underlyingTarget = p.underlyingTarget();
         s.created = Instant.now(); s.timeStop = p.timeStop(); s.quantity = p.quantity(); s.indexExpiry = indexExpiry(s);
         items.add(s);
-        if (items.size() > 2000) items.remove(0);
+        trim();
         save();
     }
 
@@ -196,9 +249,11 @@ public class ShadowTracker {
     public synchronized void update() {
         boolean changed = false;
         Instant now = Instant.now();
-        for (Shadow s : items) {
+        int bad = 0;
+        for (Shadow s : items) try { // an error with one trade never keeps the others from their stop, target or time
             if (!s.status.equals("OPEN")) { changed |= afterStop(s, now); continue; }
             var u = ticks.fresh(s.underlyingKey);
+            if (u != null) { var seen = s.lastSeen == null ? s.created : s.lastSeen; if (seen != null) s.unseenSeconds = Math.max(s.unseenSeconds, java.time.Duration.between(seen, now).getSeconds()); s.lastSeen = now; }
             if (u == null) {
                 if (now.isAfter(s.timeStop.plusSeconds(300))) { close(s, "Not observed", Double.NaN, now); changed = true; }
                 continue;
@@ -215,6 +270,7 @@ public class ShadowTracker {
             if (s.sellKey == null && s.underlyingStop != s.underlyingEntry) {
                 s.bestUnderlying = s.bestUnderlying == 0 ? px : (ce ? Math.max(s.bestUnderlying, px) : Math.min(s.bestUnderlying, px));
                 s.worstUnderlying = s.worstUnderlying == 0 ? px : (ce ? Math.min(s.worstUnderlying, px) : Math.max(s.worstUnderlying, px));
+                changed |= trials(s, px, ce);
                 if (!s.trailHit) {
                     double ts = ExitPolicy.trailedStop(ce, s.underlyingEntry, s.underlyingStop, s.bestUnderlying);
                     if (ts != s.underlyingStop && (ce ? px <= ts : px >= ts)) {
@@ -228,7 +284,8 @@ public class ShadowTracker {
             else if (ce ? px >= s.underlyingTarget : px <= s.underlyingTarget) out = "Target";
             else if (!now.isBefore(s.timeStop) || !Candles.isSession(now)) out = "Time stop";
             if (out != null) { close(s, out, px, now); changed = true; }
-        }
+        } catch (RuntimeException e) { bad++; health.fail("Paper exits", s.symbol == null ? s.underlyingSymbol : s.symbol, "following an open trade", e); }
+        if (bad == 0) health.ok("Paper exits", 5);
         if (changed) save();
     }
 

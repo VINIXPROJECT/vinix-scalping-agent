@@ -170,6 +170,7 @@ public class ScalpAi {
 
     /** The Java rules alone: no cost, no comparison with Claude. */
     public Decision decideByRules(Map<String, Object> data) { return LocalAgents.scalp(data, puts); }
+    public Decision decideByRules(Map<String, Object> data, LocalRules rules) { return LocalAgents.scalp(data, puts, rules); }
 
     /** The free local scalper finds chances all day: without this the first hour would use up every trade and the record would say nothing about the afternoon. Pure. */
     static int paperPace(int max, int minuteOfDay) { return (int) Math.ceil(max * (minuteOfDay < LATE_MORNING ? 0.45 : minuteOfDay < AFTERNOON ? 0.75 : 1.0)); }
@@ -301,7 +302,10 @@ public class ScalpAi {
     }
 
     /** null = the call is acceptable; otherwise why it is rejected. Pure. */
-    public static String invalid(Decision d, double spot, double range1, Set<String> optionIds, double minConfidence) {
+    public static String invalid(Decision d, double spot, double range1, Set<String> optionIds, double minConfidence) { return invalid(d, spot, range1, optionIds, minConfidence, MIN_REWARD); }
+    /** The least reward on the index when a trade is found. When it is bought, the configured limit after charges is the rule, and this one steps down to it. */
+    public static final double MIN_REWARD = 1.2;
+    public static String invalid(Decision d, double spot, double range1, Set<String> optionIds, double minConfidence, double minReward) {
         if (!d.take()) return "skip";
         if (d.confidence() < minConfidence) return String.format(Locale.ROOT, "confidence %.0f%% is below the %.0f%% needed", d.confidence() * 100, minConfidence * 100);
         if (!(spot > 0) || !(range1 > 0) || Double.isNaN(d.stop()) || Double.isNaN(d.target())) return "missing price data";
@@ -310,7 +314,7 @@ public class ScalpAi {
         if (d.put()) { if (!(d.target() < spot && spot < d.stop())) return "for a put the stop must be above and the target below the price"; }
         else if (!(d.stop() < spot && spot < d.target())) return "stop and target must be below and above the price (calls only)";
         double risk = Math.abs(spot - d.stop()), reward = Math.abs(d.target() - spot);
-        if (reward < 1.2 * risk) return String.format(Locale.ROOT, "reward only %.1fx the risk (need 1.2x)", reward / risk);
+        if (reward < minReward * risk) return String.format(Locale.ROOT, "reward only %.1fx the risk (need %.1fx)", reward / risk, minReward);
         if (risk < 0.5 * range1 || risk > 3.0 * range1) return String.format(Locale.ROOT, "risk %.1fx the normal 1-minute range (need 0.5-3x)", risk / range1);
         if (d.timeStopMinutes() < 5 || d.timeStopMinutes() > 20) return "time limit must be 5-20 minutes";
         if (!d.optionId().isBlank() && !optionIds.contains(d.optionId())) return "option id not in the list";

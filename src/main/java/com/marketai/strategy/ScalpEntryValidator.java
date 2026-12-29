@@ -31,12 +31,19 @@ public final class ScalpEntryValidator {
     /** Only the day's newest low or high is close: good enough on paper; a real order still keeps the older, stricter reading. */
     public static boolean paperOnly(ScalpAi.Decision dec, ScalpIndicators.Snap snap) { return tight(room(dec, snap, false), Math.abs(snap.spot() - dec.stop())); }
 
+    /** The same with the option's last minute, judged by the one rule of its kind (ScalpFamily.premium): what chose the option and what buys it can no longer disagree. */
+    public static String check(ScalpAi.Decision dec, ScalpIndicators.Snap snap, Double premiumChangePct, Double lastMinutePct) {
+        String no = ScalpFamily.premium(ScalpFamily.of(dec, snap), premiumChangePct, lastMinutePct); String other = check(dec, snap, premiumChangePct); return other != null ? other : no;
+    }
     /** @param premiumChangePct how the chosen option's price moved over about 5 minutes, or null when unknown (then the trade is refused)
      *  @return null when the trade may go on, otherwise "CODE: reason" */
-    public static String check(ScalpAi.Decision dec, ScalpIndicators.Snap snap, Double premiumChangePct) {
+    public static String check(ScalpAi.Decision dec, ScalpIndicators.Snap snap, Double premiumChangePct) { return check(dec, snap, premiumChangePct, false); }
+    /** The entry check exactly as local-v3 had it: the five-minute move of the option only, and the kinds as they were told apart then. For the comparison with the old rules and for rules that were made under it. */
+    public static String checkBefore(ScalpAi.Decision dec, ScalpIndicators.Snap snap, Double premiumChangePct) { return check(dec, snap, premiumChangePct, true); }
+    private static String check(ScalpAi.Decision dec, ScalpIndicators.Snap snap, Double premiumChangePct, boolean old) {
         var d = snap.data();
         boolean put = dec.put();
-        String family = ScalpFamily.of(dec, snap);
+        String family = ScalpFamily.of(dec, snap, old);
         boolean reversal = dec.setup() != null || ScalpFamily.RANGE.equals(family);
         String regime = String.valueOf(d.get("regime")), trend = String.valueOf(d.get("trend5m"));
         boolean broke = ScalpFamily.broke(snap, put);

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VINIX Crew: twelve agents, one trade at a time</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VINIX Crew: what every agent is doing now</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--ink:#0e141b;--deck:#141c26;--raised:#1a2431;--rule:#263342;--rule-strong:#35465a;--text:#e7edf4;--dim:#93a2b4;--buy:#3cc98c;--stop:#f06d7c;--caution:#e7b552;--info:#72a7ff;--focus:#9cc2ff;--ai:#b49cff}
@@ -49,7 +49,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 <link rel="stylesheet" href="/vinix.css"><link rel="stylesheet" href="/depth.css"><script src="/depth.js" defer></script><meta name="theme-color" content="#0d2145">
 <script>(()=>{const f=window.fetch;window.fetch=async(...a)=>{const r=await f(...a);if(r.status===401){try{const j=await r.clone().json();if(j&&j.loginRequired)location.replace('/login.html?next='+encodeURIComponent(location.pathname))}catch(e){}}return r}})();</script></head><body>
 <header class="topbar"><div class="wrap">
- <div class="brand"><strong>VINIX Crew</strong><span>Seven agents and a five-member research desk take every trade from pick to journal</span></div>
+ <div class="brand"><strong>VINIX Crew</strong><span>What your own agents and the Claude agents are doing now</span></div>
  <div class="grow"></div>
  <a class="linkbtn" href="/chart.html" title="Live 5-minute candles, VWAP and EMAs, as the AI sees them">Live chart</a>
  <a class="linkbtn" href="/index.html">Back to the dashboard</a>
@@ -58,14 +58,29 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 </div></header>
 <main class="wrap">
  <p id="killMsg" class="muted" role="status"></p>
- <section id="crew3d" aria-label="The crew at work, in 3D"></section>
+ <div class="teams" role="group" aria-label="Which agents to show"><button type="button" id="tabOwn" aria-pressed="true"><b>Your own agents</b><small>Fixed rules in the app, free</small></button><button type="button" id="tabClaude" aria-pressed="false"><b>Claude agents</b><small>AI helpers, paid per use</small></button></div>
+ <div id="ownPart">
+  <p id="ownErr" class="ownErr" role="status" hidden>The app does not answer. What you see is the last known state.</p>
+  <section id="own3d" class="scene3d" aria-label="Your own agents at work, in 3D"></section>
+  <section class="panel ownPanel" aria-labelledby="hOwn"><h2 id="hOwn">What happens on each index now</h2><h3 id="ownSum">Loading</h3><div id="ownRows"></div></section>
+  <div class="grid2">
+   <section class="panel" aria-labelledby="hOl"><h2 id="hOl">Recent looks</h2><h3>Pick one to see how far it came</h3><div class="list" id="ownLooks"></div></section>
+   <section class="panel" aria-labelledby="hOw"><h2 id="hOw">Why did it end there?</h2><h3 id="ownWhySub">Nothing to show yet</h3><div id="ownWhy"></div></section>
+  </div>
+  <h2 class="ownHead">The normal scalper, step by step</h2><section class="crew" id="ownLane" aria-label="The six agents of the normal scalper"></section>
+  <h2 class="ownHead">Other scalpers, tests on paper</h2><section class="crew" id="ownSide" aria-label="The other scalpers"></section>
+  <h2 class="ownHead">Watching and learning</h2><section class="crew" id="ownRest" aria-label="Agents that watch and learn"></section>
+  <p class="muted">The commodity agents have their own page: <a id="toGoods" href="/index.html#commodity/agents">Commodity, Agents</a>.</p>
+ </div>
+ <div id="claudePart" hidden>
+ <section id="crew3d" class="scene3d" aria-label="The Claude agents at work, in 3D"></section>
  <div class="grid2">
   <section class="panel" aria-labelledby="hTr"><h2 id="hTr">Recent candidates</h2><h3>Pick one to watch it walk through the crew and see why it was or was not taken</h3><div class="list" id="traces"></div></section>
   <section class="panel" aria-labelledby="hWhy"><h2 id="hWhy">Why this trade?</h2><h3 id="whySub">Nothing selected yet</h3><div id="why"></div></section>
  </div>
 
  <div class="grid3">
-  <section class="panel" aria-labelledby="hLes"><h2 id="hLes">Chronicler's notebook</h2><h3>Skip filters switch on after 8 or more closed trades averaging -0.3R or worse in the same group</h3>
+  <section class="panel" aria-labelledby="hLes"><h2 id="hLes">Chronicler's notebook</h2><h3>A losing group first gives a warning, then a lower rank, and a block only after 30 verified trades on 10 days</h3>
    <div id="filters"></div><div id="lessons"></div></section>
   <section class="panel" aria-labelledby="hAcc"><h2 id="hAcc">Are the AI's choices helping?</h2><h3>Trades it took against trades it skipped (the skipped ones are followed on paper)</h3>
    <table><thead><tr><th>Decision</th><th>Closed</th><th>Win rate</th><th>Average R</th></tr></thead><tbody id="acc"></tbody></table><p id="accV" class="muted"></p>
@@ -81,8 +96,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
  <p class="muted">Guardian and the audit can veto. The Analyst can only skip, shrink or tighten a trade.</p>
  </details>
  <details class="fold panel crewfold"><summary>Evening stock ideas to Telegram</summary><div id="investBar"></div></details>
+ </div>
 </main>
 <script src="/crew3d.js"></script>
+<script src="/own.js"></script>
 <script>
 const $=id=>document.getElementById(id);let data=null,sel=null;
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
@@ -101,7 +118,7 @@ function renderTraces(){const box=$('traces');box.replaceChildren();if(!data.tra
 function renderWhy(){const box=$('why');box.replaceChildren();const t=(data.traces||[]).find(x=>x.id===sel);if(!t){$('whySub').textContent='Nothing selected yet';return}
  $('whySub').textContent=t.underlying+' · '+t.contract+' · '+t.outcome;const mk={OK:'✓',WARN:'!',BLOCK:'✕',INFO:'i'};
  for(const s of t.steps){const r=el('div','check');r.append(el('span','mark '+s.verdict,mk[s.verdict]||'i'),el('span','who',s.agent),el('span','txt',s.text));r.querySelector('.mark').setAttribute('aria-label',s.verdict);box.append(r)}}
-function renderLessons(){const f=$('filters');f.replaceChildren();for(const x of data.filters||[]){const d=el('div','lesson');d.append(el('b',null,'Skip filter on: '),document.createTextNode(x.reason));f.append(d)}
+function renderLessons(){const f=$('filters');f.replaceChildren();for(const x of data.filters||[]){const d=el('div','lesson');d.append(el('b',null,({WARN:'Warning: ',PENALTY:'Lower rank: ',BLOCK:'Blocked: '})[x.level]||'Lesson: '),document.createTextNode(x.reason));f.append(d)}
  const l=$('lessons');l.replaceChildren();if(!(data.lessons||[]).length&&!(data.filters||[]).length){l.append(el('div','empty','No lessons yet. After each closed trade (paper or live) the AI writes one short lesson here. Needs the AI trader on.'));return}
  for(const x of data.lessons||[]){const d=el('div','lesson');d.append(document.createTextNode(x.text));d.append(el('small',null,x.underlying+' '+x.direction+', '+x.window+' IST, '+x.outcome+' ('+(x.r>=0?'+':'')+x.r.toFixed(2)+'R), '+x.kind));l.append(d)}}
 function renderAcc(){const b=$('acc');b.replaceChildren();const a=data.accuracy||{};for(const k of Object.keys(a)){if(k==='verdict')continue;const g=a[k],r=el('tr');for(const v of [k,g.trades,g.winRatePct+'%',(g.avgR>=0?'+':'')+g.avgR+'R'])r.append(el('td',null,String(v)));b.append(r)}$('accV').textContent=a.verdict||''}

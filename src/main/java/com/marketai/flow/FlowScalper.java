@@ -14,7 +14,7 @@ import java.util.*;
 public final class FlowScalper {
     private FlowScalper() {}
 
-    public static final int MIN_SIGNS = 4, NEEDED = 20;
+    public static final int MIN_SIGNS = 4, NEEDED = 20, SIGNS = 5;
     /** How many standard errors the two averages must be apart. */
     static final double CLEAR = 1.5;
 
@@ -42,11 +42,19 @@ public final class FlowScalper {
         if (reason != null) return reason;
         return groups(evidence.flow(), put) < 2 ? "INSUFFICIENT_FLOW_GROUPS" : null;
     }
-    /** Research-only alternative, never used to authorize an order. */
-    public static boolean adaptive(FlowBoard.EntryFlow e, boolean put, String family) {
-        if (e == null || e.problem() != null || e.flow() == null) return false;
-        if (!Set.of("PULLBACK", "RETEST", "RANGE").contains(family)) return entryBlocker(e, put) == null;
-        return groups(e.flow(), put) >= 2 && (put ? e.flow().down() : e.flow().up()) >= 3 && e.recentDelta() != null && e.recentDelta() * (put ? -1 : 1) > .1;
+    /**
+     * The second rule on trial, on paper only and never used to authorize an order: three of the five signs instead of four, but then the last minute's buying balance must point the trade's way, the
+     * last five minutes must not point against it, at most one sign may disagree, and the signs must come from two different kinds of evidence. Null = passes. Missing data is always a no.
+     */
+    public static String threeBlocker(FlowBoard.EntryFlow e, boolean put) {
+        if (e == null) return "NO_FLOW"; if (e.problem() != null) return e.problem(); if (e.flow() == null) return "NO_FLOW"; int with = put ? e.flow().down() : e.flow().up(), against = put ? e.flow().up() : e.flow().down(), d = put ? -1 : 1;
+        if (with < 3) return "only " + with + " of " + e.flow().n() + " signs agree"; if (against > 1) return against + " signs disagree"; if (e.recentDelta() == null) return "DELTA_UNKNOWN"; if (!(e.recentDelta() * d > .1)) return "DELTA_NOT_CONFIRMING";
+        if (e.delta5() != null && e.delta5() * d < -.1) return "DELTA_5M_AGAINST"; return groups(e.flow(), put) < 2 ? "INSUFFICIENT_FLOW_GROUPS" : null;
+    }
+    public static boolean three(FlowBoard.EntryFlow e, boolean put) { return threeBlocker(e, put) == null; }
+    /** Trouble with the data that can be over in a moment, so the same signal may be asked again while it is still valid. Signs that disagree are an answer, not trouble. */
+    public static boolean temporary(String problem) {
+        return problem != null && Set.of("NO_FLOW", "NO_FEED", "NO_FUTURE", "STALE_FEED", "QUIET_FEED", "LINE_DOWN", "RECOVERING", "STALE_TRADES", "STALE_FUTURE", "QUIET_FUTURE", "STALE_BOOK", "WARMING_UP", "LOW_RECENT_VOLUME", "FEW_SAMPLES", "LOW_CLASSIFICATION", "NO_FUTURE_CANDLES", "STALE_FUTURE_CANDLES", "MISSING_CANDLES", "INSUFFICIENT_DATA", "DELTA_UNKNOWN", "DELTA_5M_UNKNOWN", "NO_DEPTH", "STALE_DEPTH", "DEPTH_TIME_MISMATCH", "TRADE_TIME_MISMATCH", "DEPTH_PRICE_MISMATCH", "NO_OPTION_PRICE", "CHECKS_TOO_SLOW").contains(problem);
     }
     public static double netRewardRisk(com.marketai.strategy.TradePlanner.Plan p) {
         if (p.quantity() <= 0 || !(p.premiumStop() < p.entry() && p.entry() < p.premiumTarget())) return Double.NaN;

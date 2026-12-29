@@ -8,7 +8,7 @@ import train_local as local
 import train_orderflow as flow
 import train_commodity as commodity
 
-STRATEGIES = ('paired', 'ORDER_BLOCK_RETEST', 'CVD_DIVERGENCE', 'FLOW_MOMENTUM', 'VWAP_FLOW_RECLAIM', 'POC_BREAKOUT', 'LIQUIDITY_SWEEP', 'FLOW_REVERSAL', 'FLOW_ABSORPTION')
+STRATEGIES = ('paired', 'ORDER_BLOCK_RETEST', 'CVD_DIVERGENCE', 'FLOW_MOMENTUM', 'VWAP_FLOW_RECLAIM', 'POC_BREAKOUT', 'LIQUIDITY_SWEEP', 'FLOW_REVERSAL', 'FLOW_ABSORPTION', 'THREE_OF_FIVE', 'THREE_OF_FIVE_5M', 'ROLLING_FOUR_OF_FIVE', 'FOUR_OF_FIVE_15S', 'FOUR_OF_FIVE_30S', 'FOUR_OF_FIVE_45S', 'FOUR_OF_FIVE_DEPTH')
 
 def cycle(root):
     root.mkdir(parents=True, exist_ok=True)

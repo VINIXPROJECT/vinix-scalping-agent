@@ -16,9 +16,9 @@ public final class LocalOptionRanker {
     static final double MAX_SPREAD = 2, MIN_DELTA = 0.35, MAX_DELTA = 0.75, MAX_COST = 35, SPIKE_1M = 12;
 
     /** Why this option cannot be bought, or null. greeksKnown: at least one option of the list has them, so one without is suspicious. */
-    static String refusal(Map<?, ?> c, boolean put, String family, boolean greeksKnown) { return refusal(c, put, family, greeksKnown, "oneLotFitsRisk"); }
+    static String refusal(Map<?, ?> c, boolean put, String family, boolean greeksKnown) { return refusal(c, put, family, greeksKnown, "oneLotFitsRisk", false); }
     /** fits: which limit one lot must be inside, the real one or the one for paper trades. */
-    private static String refusal(Map<?, ?> c, boolean put, String family, boolean greeksKnown, String fits) {
+    private static String refusal(Map<?, ?> c, boolean put, String family, boolean greeksKnown, String fits, boolean oldPremium) {
         double move = n(c, "premiumChangeLast5mPct"), now = n(c, "premiumChangeLast1mPct"), spread = n(c, "spreadPct"), delta = n(c, "delta"), cost = n(c, "costOfMovePct"), lot = n(c, "lot"), ask = n(c, "askQty");
         if (!(put ? "PE" : "CE").equals(c.get("type")) || !(c.get("id") instanceof String id) || !id.matches("c[1-9][0-9]*")) return "other side";
         if (!Boolean.TRUE.equals(c.get(fits))) return BIG;
@@ -29,9 +29,8 @@ public final class LocalOptionRanker {
         if (lot > 0 && ask < lot) return "too few on offer for one lot";
         if (Boolean.TRUE.equals(c.get("spreadJumped"))) return "its bid-ask gap suddenly widened";
         if (now > SPIKE_1M) return "its price just jumped";
-        double least = ScalpFamily.rules(family).minPremiumPct();
-        if (!(now > 0) || (least >= 0 ? !(move > least) : !(move >= least))) return "its price does not confirm the move";
-        return null;
+        if (oldPremium) { double least = ScalpFamily.rules(family).minPremiumPct(); return !(now > 0) || (least >= 0 ? !(move > least) : !(move >= least)) ? "its price does not confirm the move" : null; } // local-v3 asked every kind for a rise in the last minute
+        String no = ScalpFamily.premium(family, move, now); return no == null ? null : no.substring(no.indexOf(':') + 2);
     }
 
     static double score(Map<?, ?> c, int minutes, Double ivPercentile, int daysLeft) {
@@ -45,18 +44,19 @@ public final class LocalOptionRanker {
     }
 
     /** An option that also fits the real limits always comes first; only without one is an option looked for that fits the limits for paper trades. */
-    public static Best best(Map<String, Object> d, boolean put, String family, int minutes) {
-        var real = best(d, put, family, minutes, "oneLotFitsRisk"); if (real.option() != null) return real;
-        var paper = best(d, put, family, minutes, "oneLotFitsPaper"); return paper.option() != null || !BIG.equals(paper.refusal()) ? paper : real;
+    public static Best best(Map<String, Object> d, boolean put, String family, int minutes) { return best(d, put, family, minutes, LocalRules.NOW); }
+    public static Best best(Map<String, Object> d, boolean put, String family, int minutes, LocalRules rules) {
+        var real = best(d, put, family, minutes, "oneLotFitsRisk", rules.oldPremium()); if (real.option() != null) return real;
+        var paper = best(d, put, family, minutes, "oneLotFitsPaper", rules.oldPremium()); return paper.option() != null || !BIG.equals(paper.refusal()) ? paper : real;
     }
     static final String BIG = "one lot is above the risk limit";
-    private static Best best(Map<String, Object> d, boolean put, String family, int minutes, String fits) {
+    private static Best best(Map<String, Object> d, boolean put, String family, int minutes, String fits, boolean oldPremium) {
         var all = LocalAgents.list(d.get("options"));
         boolean greeks = all.stream().anyMatch(o -> !Double.isNaN(n(LocalAgents.map(o), "thetaPerMinute")));
         double iv = LocalAgents.n(d, "ivPercentile"), days = LocalAgents.n(d, "daysToExpiry");
         Map<?, ?> best = null; double top = Double.NEGATIVE_INFINITY; String why = null;
         for (Object o : all) {
-            var c = LocalAgents.map(o); String no = refusal(c, put, family, greeks, fits);
+            var c = LocalAgents.map(o); String no = refusal(c, put, family, greeks, fits, oldPremium);
             if (no != null) { if (!"other side".equals(no) && why == null) why = no; continue; }
             double s = score(c, minutes, Double.isNaN(iv) ? null : iv, Double.isNaN(days) ? 9 : (int) days);
             if (s > top) { top = s; best = c; }

@@ -76,22 +76,95 @@ public class FlowBoard {
         }
         return out;
     }
-    public record EntryFlow(FlowSigns.Flow flow, Double recentDelta, String problem) {}
-    public EntryFlow entryFlow(String key, Instant now) {
-        String f = nse.futures().get(key);
-        if (f == null) return new EntryFlow(null, null, "NO_FUTURE");
-        var t = ticks.latest(f); var b = ticks.book(f); var s = tracker.stats(f, now);
-        if (t == null || t.ltp().signum() <= 0 || !freshAt(t.receivedTime(), now, 10)) return new EntryFlow(null, null, "STALE_FUTURE");
-        if (b == null || !freshAt(b.at(), now, 10)) return new EntryFlow(null, null, "STALE_BOOK");
-        if (s == null || !s.usable() || s.known() < .5 || !tracker.fresh(f, now, 10)) return new EntryFlow(null, null, "INSUFFICIENT_CVD");
-        var p = data.peek(f);
-        if (p == null) return new EntryFlow(null, null, "NO_FUTURE_CANDLES");
-        var bars = Candles.forDay(p.minutes(), Candles.day(now)).stream().filter(x -> !x.time().plusSeconds(60).isAfter(now)).toList();
-        if (bars.isEmpty() || !freshAt(bars.get(bars.size()-1).time().plusSeconds(60), now, 120)) return new EntryFlow(null, null, "STALE_FUTURE_CANDLES");
-        String quality = com.marketai.signal.MarketDataQualityGuard.problem(bars, true);
-        if (quality != null) return new EntryFlow(null, null, quality);
-        return new EntryFlow(FlowSigns.read(input(t.ltp().doubleValue(), b, s, t.volume(), busiest(p, now))), tracker.recent(f, 1, now), null);
+    /** delta5 = buyers minus sellers over five minutes. A problem always comes with no signs at all: what is not known never counts for or against a trade. */
+    public record EntryFlow(FlowSigns.Flow flow, Double recentDelta, String problem, Double delta5, FlowTracker.Quality quality, FlowSigns.Flow rolling, Double session, String seen, String need) {
+        public EntryFlow(FlowSigns.Flow flow, Double recentDelta, String problem) { this(flow, recentDelta, problem, null, null); }
+        public EntryFlow(FlowSigns.Flow flow, Double recentDelta, String problem, Double delta5, FlowTracker.Quality quality) { this(flow, recentDelta, problem, delta5, quality, null, null, null, null); }
+        /** Fresh trades only up to this age. Missing data stays missing; nothing becomes better by a smaller limit. */
+        public EntryFlow within(int seconds) {
+            if (problem != null && !"STALE_TRADES".equals(problem) || quality == null) return this; Long a = quality.tradeAge(); if (a != null && a <= seconds) return this;
+            return no("STALE_TRADES", quality, a == null ? "no trade with a known side" : "last known trade " + a + " s ago", "at most " + seconds + " s");
+        }
+        static EntryFlow no(String problem, FlowTracker.Quality q, String seen, String need) { return new EntryFlow(null, null, problem, null, q, null, null, seen, need); }
+        static EntryFlow no(String problem, FlowTracker.Quality q) {
+            if (q == null) return no(problem, null, "none", null); String s = null, n = null;
+            switch (problem) {
+                case "WARMING_UP", "RECOVERING" -> { s = q.warmSeconds() + " s of prices"; n = FlowTracker.WARM_SECONDS + " s"; }
+                case "LOW_RECENT_VOLUME" -> { s = Math.round(q.volume()) + " traded"; n = Math.round(Math.ceil(q.needVolume())) + ""; }
+                case "FEW_SAMPLES" -> { s = q.samples() + " trades seen"; n = FlowTracker.MIN_SAMPLES + ""; }
+                case "LOW_CLASSIFICATION" -> { s = Math.round((q.classified() == null ? 0 : q.classified()) * 100) + "% with a known side"; n = Math.round(FlowTracker.MIN_CLASSIFIED * 100) + "%"; }
+                case "STALE_TRADES" -> { s = q.tradeAge() == null ? "no trade with a known side" : "last known trade " + q.tradeAge() + " s ago"; n = "at most " + q.maxTradeAge() + " s"; }
+                case "STALE_FEED", "QUIET_FEED" -> { s = "last update " + q.ageSeconds() + " s ago"; n = "at most " + FlowTracker.FRESH_SECONDS + " s"; }
+                default -> { }
+            }
+            return no(problem, q, s, n);
+        }
     }
+    /** The candles of the last half hour are judged, not the whole day: a quiet spell or one missing minute in the morning says nothing about now. */
+    static final int CANDLES = 30;
+    public EntryFlow entryFlow(String key, Instant asked) { var e = evidence(key, asked); return e.within(tracker.tradeLimit()); }
+    /** The same moment for every rule: only the age of the last known trade is left open up to the widest limit, and each rule then applies its own (EntryFlow.within). */
+    public EntryFlow evidence(String key, Instant asked) {
+        String f = nse.futures().get(key);
+        if (f == null) return EntryFlow.no("NO_FUTURE", null);
+        var t = ticks.latest(f); var b = ticks.book(f); Instant now = FlowTracker.newest(asked, t == null ? null : t.receivedTime(), b == null ? null : b.at()); var s = tracker.stats(f, now); var q = tracker.quality(f, now, Math.max(FlowRule.WIDEST, tracker.tradeLimit()));
+        if (tracker.isDown()) return EntryFlow.no("LINE_DOWN", q, "the price line is down", "connected");
+        if (t == null || t.ltp().signum() <= 0) return EntryFlow.no("NO_FEED", q);
+        if (!freshAt(t.receivedTime(), now, 10)) return EntryFlow.no(tracker.alive(now) ? "QUIET_FUTURE" : "STALE_FUTURE", q, "last price " + age(t.receivedTime(), now) + " s ago", "at most 10 s");
+        if (b == null || !freshAt(b.at(), now, 10)) return EntryFlow.no("STALE_BOOK", q, b == null ? "no order book" : "order book " + age(b.at(), now) + " s old", "at most 10 s");
+        if (s == null || !q.ready()) return EntryFlow.no(q.problem() == null ? "NO_FEED" : q.problem(), q);
+        if (!s.usable()) return EntryFlow.no("FEW_SAMPLES", q);
+        var p = data.get(f, true, 25); // never waits: what is stored now, and newer candles are fetched beside it
+        if (p == null) return EntryFlow.no("NO_FUTURE_CANDLES", q);
+        var bars = quietMinutes(Candles.forDay(p.minutes(), Candles.day(now)).stream().filter(x -> !x.time().plusSeconds(60).isAfter(now)).toList(), p.intraday(), now);
+        if (bars.isEmpty() || !freshAt(bars.get(bars.size()-1).time().plusSeconds(60), now, 120)) return EntryFlow.no("STALE_FUTURE_CANDLES", q, bars.isEmpty() ? "no candle" : "last candle " + age(bars.get(bars.size() - 1).time().plusSeconds(60), now) + " s old", "at most 120 s");
+        String quality = com.marketai.signal.MarketDataQualityGuard.problem(bars.subList(Math.max(0, bars.size() - CANDLES), bars.size()), true);
+        if (quality != null) return EntryFlow.no(quality, q, Math.min(CANDLES, bars.size()) + " candles looked at", "20 good ones without a hole");
+        double price = t.ltp().doubleValue(); Double poc = busiest(p, now); var in = input(price, b, s, s.observed(), poc);
+        // the same five signs, with buying and selling of the last five minutes instead of the whole time the app has watched
+        var roll = new FlowSigns.Input(price, in.vwap(), in.poc(), q.buy() + q.sell() > 0 ? q.buy() / (q.buy() + q.sell()) * 100 : null, q.buy() + q.sell() > 0 ? q.buy() - q.sell() : null, q.volume(), in.imbalance());
+        return new EntryFlow(FlowSigns.read(in), tracker.recent(f, 1, now), null, tracker.recent(f, 5, now), q, FlowSigns.read(roll), s.buy() + s.sell() > 0 ? s.delta() / (s.buy() + s.sell()) : null, null, null);
+    }
+    /** A minute without a single trade has no candle at all. Up to three in a row are filled in as quiet minutes (no volume, last price), so the check below judges them as quiet and not as lost data. Longer holes stay holes. */
+    static List<Ohlcv> quietMinutes(List<Ohlcv> bars, Instant loaded, Instant now) {
+        var out = new ArrayList<Ohlcv>(); for (var b : bars) { if (!out.isEmpty()) quiet(out, b.time()); out.add(b); }
+        if (!out.isEmpty() && !loaded.plusSeconds(60).isBefore(now)) quiet(out, Instant.ofEpochSecond(Math.min(loaded.getEpochSecond() - 15, now.getEpochSecond()) / 60 * 60)); // the last minutes too, when the candles were asked for after them
+        return out;
+    }
+    private static void quiet(List<Ohlcv> out, Instant until) {
+        var last = out.get(out.size() - 1); long gap = java.time.Duration.between(last.time(), until).getSeconds() / 60 - 1; if (gap < 1 || gap > 3) return;
+        for (int i = 1; i <= gap; i++) out.add(new Ohlcv(last.time().plusSeconds(60L * i), last.close(), last.close(), last.close(), last.close(), 0, last.oi()));
+    }
+    /** For the screen: what is known about each index future right now, and what is still missing. */
+    public List<Map<String, Object>> quality(Instant now) {
+        var out = new ArrayList<Map<String, Object>>(); Map<String, String> futures; try { futures = nse.futures(); } catch (RuntimeException e) { futures = Map.of(); }
+        for (String k : indexKeys) {
+            var m = new LinkedHashMap<String, Object>(); String f = futures.get(k); var t = f == null ? null : ticks.latest(f); var b = f == null ? null : ticks.book(f); var q = tracker.quality(f, now); var p = f == null ? null : data.peek(f); var bars = p == null ? List.<Ohlcv>of() : Candles.forDay(p.minutes(), Candles.day(now)); EntryFlow e = null; try { e = entryFlow(k, now); } catch (RuntimeException ignored) { }
+            m.put("key", k); m.put("symbol", k.contains("Bank") ? "BANKNIFTY" : k.contains("Nifty") ? "NIFTY" : k.contains("SENSEX") ? "SENSEX" : k); m.put("future", f != null); m.put("problem", e == null ? "NO_FUTURE" : e.problem());
+            m.put("priceAge", t == null ? null : age(t.receivedTime(), now)); m.put("bookAge", b == null ? null : age(b.at(), now)); m.put("candleAge", bars.isEmpty() ? null : age(bars.get(bars.size() - 1).time().plusSeconds(60), now)); m.put("dayVolume", t == null ? null : t.volume());
+            m.put("classified", q.classified()); m.put("needClassified", FlowTracker.MIN_CLASSIFIED); m.put("session", q.session()); m.put("samples", q.samples()); m.put("needSamples", FlowTracker.MIN_SAMPLES); m.put("volume", q.volume()); m.put("needVolume", q.needVolume()); m.put("warm", q.warmUp()); m.put("warmSeconds", q.warmSeconds()); m.put("needWarm", FlowTracker.WARM_SECONDS);
+            if (e != null && e.flow() != null) { var x = e.flow(); m.put("up", x.up()); m.put("down", x.down()); m.put("undecided", x.n() - x.up() - x.down()); m.put("missing", FlowScalper.SIGNS - x.n()); m.put("delta1m", e.recentDelta()); m.put("delta5m", e.delta5()); if (e.rolling() != null) { m.put("rollUp", e.rolling().up()); m.put("rollDown", e.rolling().down()); } } else m.put("missing", FlowScalper.SIGNS);
+            var st = tracker.stats(f, now); m.put("health", health.view(k, now)); m.put("tradeAge", q.tradeAge()); m.put("needTradeAge", q.maxTradeAge()); m.put("recovering", q.recovering()); m.put("rolling", q.rolling()); m.put("pressure", st == null || !(st.buy() + st.sell() > 0) ? null : st.delta() / (st.buy() + st.sell())); m.put("missed", st == null ? null : st.missed()); m.put("seen", e == null ? null : e.seen()); m.put("need", e == null ? null : e.need());
+            out.add(m);
+        }
+        return out;
+    }
+    private final FutureHealth health = new FutureHealth();
+    /** One look at the stream of every index future (every few seconds). Candles are asked for on the other way as soon as a stream is silent for more than a moment. */
+    public void watchFutures(Instant now) {
+        Map<String, String> futures; try { futures = nse.futures(); } catch (RuntimeException e) { futures = Map.of(); } var since = ticks.line().since();
+        for (String k : indexKeys) {
+            String f = futures.get(k); var t = f == null ? null : ticks.latest(f); Instant at = t == null ? f == null ? null : tracker.lastAt(f) : t.receivedTime(); boolean silent = f != null && (at == null || at.plusSeconds(15).isBefore(now));
+            var p = silent ? data.get(f, true, 20) : null; var bars = p == null ? List.<Ohlcv>of() : Candles.forDay(p.minutes(), Candles.day(now)); if (health.look(k, f, at, since, ticks.line().up() && tracker.alive(now), bars, now)) tracker.contractLost(f);
+        }
+    }
+    public List<String> futuresToAsk(Instant now) { return health.toAsk(now); }
+    public void futureAsked(String future, boolean sent, Instant now) { health.asked(future, sent, now); }
+    public int tradeLimit() { return tracker.tradeLimit(); }
+    public String settings() { return tracker.settings() + ", candles " + CANDLES; }
+    /** The price line: what the connection says, and the last break that made the running numbers start again. */
+    public Map<String, Object> feed(Instant now) { var m = new LinkedHashMap<>(ticks.line().view()); m.put("break", tracker.line(now)); return m; }
+    private static long age(Instant at, Instant now) { return Math.max(0, java.time.Duration.between(at, now).getSeconds()); }
     static boolean freshAt(Instant at, Instant now, long seconds) { return at != null && !at.isAfter(now) && !at.plusSeconds(seconds).isBefore(now); }
 
     @Scheduled(scheduler = "agents", initialDelay = 90_000, fixedDelay = 15_000)

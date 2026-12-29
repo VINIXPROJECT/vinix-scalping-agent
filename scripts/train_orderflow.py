@@ -62,6 +62,6 @@ def train(folder, strategy):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--folder',type=Path,default=Path('data/local-ml/orderflow'));p.add_argument('--strategy',default='paired');args=p.parse_args()
-    allowed={'paired','ORDER_BLOCK_RETEST','CVD_DIVERGENCE','FLOW_MOMENTUM','VWAP_FLOW_RECLAIM','POC_BREAKOUT','LIQUIDITY_SWEEP','FLOW_REVERSAL','FLOW_ABSORPTION'}
+    allowed={'paired','ORDER_BLOCK_RETEST','CVD_DIVERGENCE','FLOW_MOMENTUM','VWAP_FLOW_RECLAIM','POC_BREAKOUT','LIQUIDITY_SWEEP','FLOW_REVERSAL','FLOW_ABSORPTION','THREE_OF_FIVE','THREE_OF_FIVE_5M','ROLLING_FOUR_OF_FIVE','FOUR_OF_FIVE_15S','FOUR_OF_FIVE_30S','FOUR_OF_FIVE_45S','FOUR_OF_FIVE_DEPTH'}
     if args.strategy not in allowed:p.error('Unknown strategy')
     train(args.folder,'Lab: Flow research '+args.strategy)

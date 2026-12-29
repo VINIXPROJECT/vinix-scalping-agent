@@ -26,7 +26,7 @@ public class CommodityFeed {
     record Book(double buyers, double sellers, double average, Instant at) { }
     static final int SILENT = 120;
 
-    private final Line line; private final Clock clock; private final FlowTracker flow = new FlowTracker(null); private final Map<String, MarketTick> latest = new ConcurrentHashMap<>(); private final Map<String, Book> books = new ConcurrentHashMap<>(); private final Map<String, ArrayDeque<double[]>> oi = new ConcurrentHashMap<>();
+    private final Line line; private final Clock clock; private final FlowTracker flow = FlowTracker.wide(); private final Map<String, MarketTick> latest = new ConcurrentHashMap<>(); private final Map<String, Book> books = new ConcurrentHashMap<>(); private final Map<String, ArrayDeque<double[]>> oi = new ConcurrentHashMap<>();
     private Set<String> wanted = Set.of(), has = Set.of(); private Instant tried = Instant.EPOCH; private int failures; private volatile int reconnects; private volatile Instant heard, since; private volatile String note = "Not started"; private boolean wasUp;
 
     @Autowired public CommodityFeed(WebClient upstoxWebClient, UpstoxProperties properties, UpstoxTokenService tokens) { this(null, Clock.systemUTC(), upstoxWebClient, properties, tokens); }
@@ -69,7 +69,7 @@ public class CommodityFeed {
             var last = bars.get(n - 1); Double g = d.get("5m"); double sum = 0; for (int i = Math.max(0, n - 21); i < n - 1; i++) sum += bars.get(i).volume(); double avg = n > 1 ? sum / Math.min(20, n - 1) : 0; if (g != null && Math.abs(g) >= 0.25 && last.volume() >= 1.5 * avg && Math.abs(last.close() - last.open()) <= 0.25 * atr) soak = g < 0 ? "BUYERS" : "SELLERS"; // a lot was sold and price did not fall: buyers took it
             var zones = Zones.find(bars, price, vwap, 600); if (!zones.isEmpty()) { var z = zones.get(0); if (z.distance(price) <= 2 * atr) { zone = z.buy() ? "BUY" : "SELL"; far = z.distance(price) / atr; } }
         }
-        return new FlowView(d, book, st.known(), div, zone, far, soak, now);
+        var q = flow.quality(key, now); return new FlowView(d, book, st.known(), div, zone, far, soak, now, q.ready(), q.classified());
     }
     @PreDestroy public void stop() { line.close(); }
 }

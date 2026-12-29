@@ -38,4 +38,5 @@
 /* the strategy lab */
 .clagents{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:0 28px;margin-top:10px}.clagent{border-top:1px solid var(--rule);padding:12px 0 14px}.cm .clagent h3{margin:0;font-size:15px}.clagent p{margin:6px 0 0;font-size:14px;line-height:1.45}
 .clbtns{display:flex;flex-wrap:wrap;gap:10px}.clfilter{display:flex;flex-wrap:wrap;gap:10px 18px;margin:12px 0 0}.clsel{display:grid;gap:4px;font-size:13px;color:var(--dim)}.clsel select{min-height:40px;padding:0 10px;font:inherit;font-size:15px;color:var(--text);background:var(--deck);border:1px solid var(--rule-strong);border-radius:8px}
+.cmwhat small{display:block;margin-top:3px;font-size:12px;color:var(--dim);white-space:nowrap}
 .clsub{display:inline-block;padding-left:14px}.clsub small,small.clid{display:block;font-size:12px;color:var(--dim);margin-top:3px}.clid{font-size:13px;color:var(--dim)}.cm button[data-sure="1"]{background:var(--badbg);color:var(--bad);border-color:var(--bad)}

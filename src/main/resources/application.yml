@@ -275,6 +275,37 @@ login-reminder:   # trading mornings: when Upstox is not logged in, open the log
   enabled: ${LOGIN_REMINDER:true}
   open-browser: ${LOGIN_REMINDER_OPEN_BROWSER:true}
 
+# Lessons from finished trades: a losing group first gives a warning, then a lower rank, and only with a long record a block that ends by itself.
+lessons:
+  min-trades: ${LESSONS_MIN_TRADES:30}   # verified trades a group needs before it may be blocked
+  min-days: 10                           # on at least this many different days
+  recent-trades: 10                      # and the latest trades must lose as well
+  max-avg-r: -0.3                        # average result, in shares of the risk, that counts as losing
+  lookback-days: 60
+  block-days: ${LESSONS_BLOCK_DAYS:5}    # a block ends after this and is checked again
+  warn-trades: 8                         # from here on a warning
+  penalty-trades: 15                     # from here on a lower rank when several trades are possible
+  recovery-trades: 5                     # new results needed to renew a block or to lift it early
+# The same error is written to the log at most once in this time, for each part and contract. Every one is counted.
+health:
+  log-seconds: 60
+
+# Order flow of the index futures: when the price line counts as broken, and how long the reasons for trades that were not taken are kept.
+flow:
+  feed:
+    break-seconds: ${FLOW_BREAK_SECONDS:10}      # the connection was lost for this long: the running numbers start again (5-60). A shorter loss only leaves its volume without a side
+    silent-seconds: ${FLOW_SILENT_SECONDS:15}    # still connected, but no price of any contract for this long: also a break (5-60)
+    contract-silent-seconds: 60                  # other prices come in, but none of this contract for this long: its subscription is probably gone
+    max-trade-age-seconds: 45                    # the last trade with a known buyer or seller may be this old at an entry
+  fill:                                          # the last look before a paper purchase of the order-flow rules
+    max-depth-age-ms: 3000                       # the order book of the option may be this old
+    max-skew-ms: 1000                            # quote and order book must have arrived within this time of each other
+    max-delay-ms: 1500                           # when the checks take longer, order flow is asked again (three times at most, then no trade)
+    levels: 5                                    # only for the paper test "whole order book": how many levels it may buy from
+    max-slippage-pct: 1.0                        # only for that test: how much worse than the best price the average may be
+  stats:
+    keep-days: ${FLOW_STATS_DAYS:90}             # days of refusal counts kept in the database
+
 # Commodity module: PAPER ONLY. It has its own rules, money limits and trades and does not touch the stock trading above.
 commodity:
   enabled: ${COMMODITY_ENABLED:true}

@@ -59,7 +59,7 @@ public class AiTrader {
     /** What Claude would have bought on a snapshot the local scalper also judged (AI_TRADER_PROVIDER=HYBRID with the comparison on). Followed on paper, scored in pairs, never counted as a trade. */
     public static final String COMPARE = "Compare: Claude scalp";
     /** Paper tests of new rules (signal/SignalDesk): each has its own record and is left out of every other count. */
-    public static final String LAB_PREFIX = "Lab: ", LAB_VWAP = LAB_PREFIX + "VWAP scalp", LAB_EMA = LAB_PREFIX + "EMA crossover", LAB_CROSS = LAB_PREFIX + "Golden / Death Cross";
+    public static final String LAB_PREFIX = "Lab: ", LAB_VWAP = LAB_PREFIX + "VWAP scalp", LAB_EMA = LAB_PREFIX + "EMA crossover", LAB_CROSS = LAB_PREFIX + "Golden / Death Cross", LAB_RULES = LAB_PREFIX + "Scalp rule sets";
     /** The second paper scalper (flow/FlowScalper): same rules plus order flow. Compared with the first one in a table of its own, left out of every other count. */
     public static final String FLOW_SCALP = "Order-flow scalp (test)";
     /** Paper-only labels: the AI's own ideas and the untested watch / second-tier rules. They never count toward live trading or the rule guard. */

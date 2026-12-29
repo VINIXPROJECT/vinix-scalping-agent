@@ -80,7 +80,7 @@ public enum Family {
                 boolean held = flow == null || flow.d(60) == null || flow.d(60) > -0.2; return s.l[i] < level - 0.05 * a && c > level && wick >= 0.5 * range && vr >= 1.2 && held ? new Raw(j, s.l[i] - 0.1 * a, "Broke an earlier bottom and closed back above it") : null;
             }
             case FLOW_MOMENTUM -> {
-                if (flow == null || flow.d(60) == null || flow.d(300) == null || flow.known() == null || flow.known() < 0.5) return null;
+                if (flow == null || flow.d(60) == null || flow.d(300) == null || !Boolean.TRUE.equals(flow.ready())) return null;
                 return flow.d(60) >= 0.2 && flow.d(300) >= 0.15 && (flow.book() == null || flow.book() >= -0.1) && up && c > t.e20[i] && c > t.vwap[i] ? new Raw(i, t.lowest(i - 4, i) - 0.15 * a, String.format(Locale.ROOT, "Estimated buying pressure %.0f%% in 1 minute, %.0f%% in 5", flow.d(60) * 100, flow.d(300) * 100)) : null;
             }
             case RANGE -> {

@@ -27,7 +27,7 @@ class FlowTest {
         f.onTick(tick(k, 100, 99.9, 100.1, 1350, at(10, 0, 10))); // late update: ignored
         var s = f.stats(k, at(10, 0, 11));
         assertEquals(300, s.buy(), 1e-9); assertEquals(100, s.sell(), 1e-9); assertEquals(75, s.buyPct(), 1e-9); assertFalse(s.usable(), "two updates are too few to say something");
-        f.onTick(tick(k, 100, 99.9, 100.1, 9000, at(10, 5, 0))); assertEquals(7600, f.stats(k, at(10, 5, 1)).unknown(), 1e-9, "nobody knows what happened during a gap");
+        f.onTick(tick(k, 100, 99.9, 100.1, 9000, at(10, 5, 0))); assertEquals(7600, f.stats(k, at(10, 5, 1)).missed(), 1e-9, "nobody knows what happened during a gap"); assertEquals(400, f.stats(k, at(10, 5, 1)).observed(), 1e-9);
         assertNull(f.stats(k, at(10, 5, 1).plusSeconds(86400)), "yesterday never counts today");
         f.onTick(tick("NSE_INDEX|Nifty 50", 25000, 0, 0, 5, at(10, 0, 0))); assertNull(f.stats("NSE_INDEX|Nifty 50", at(10, 0, 1)));
     }

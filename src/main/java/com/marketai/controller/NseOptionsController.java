@@ -32,7 +32,7 @@ public class NseOptionsController {
     static Map<String,Set<String>> expiryDays(List<Contract> all){var m=new HashMap<String,Set<String>>();for(var c:all)m.computeIfAbsent(c.underlying(),k->new HashSet<>()).add(c.expiry());return m;}
     /** Do options of this index or share expire on that day? Null when its contracts are not loaded. Reads the last loaded list only: it never loads, so it can never hold up a trade. */
     public Boolean expiresOn(String underlying,LocalDate day){var d=underlying==null?null:expiryDays.get(underlying);return d==null?null:d.contains(day.toString());}
-    public Map<String,String> futures(){catalog();var out=new HashMap<String,String>();synchronized(this){nearFutures.forEach((k,f)->out.put(k,f.key()));}return out;}
+    public Map<String,String> futures(){try{catalog();}catch(ResponseStatusException e){synchronized(this){if(nearFutures.isEmpty())throw e;}}var out=new HashMap<String,String>();synchronized(this){nearFutures.forEach((k,f)->out.put(k,f.key()));}return out;}
     private String bseStatus="not loaded";
     /** NSE_FO options (NIFTY, BANKNIFTY, other indices and all F&O stocks) plus BSE index options (SENSEX, BANKEX). BSE is optional: if it fails, NSE still loads. */
     public synchronized List<Contract> catalog(){
@@ -45,9 +45,11 @@ public class NseOptionsController {
             catch(InterruptedException e){throw e;}
             catch(Exception e){bseStatus="BSE master unavailable: "+e.getMessage();}
             if(result.isEmpty())throw new IllegalStateException("Empty options master");
-            catalog=List.copyOf(result);expiryDays=expiryDays(catalog);nearFutures=Map.copyOf(fut);loaded=Instant.now();return catalog;
+            catalog=List.copyOf(result);expiryDays=expiryDays(catalog);nearFutures=keep(nearFutures,fut,LocalDate.now(IST));loaded=Instant.now();return catalog;
         }catch(Exception e){if(e instanceof InterruptedException)Thread.currentThread().interrupt();throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Instrument master unavailable: "+e.getMessage());}
     }
+    /** A future that is missing from a new list only because one exchange's file failed is kept until it expires. */
+    private static Map<String,Future> keep(Map<String,Future> old,Map<String,Future> now,LocalDate today){var m=new HashMap<>(now);old.forEach((k,f)->{if(!f.expiry().isBefore(today))m.putIfAbsent(k,f);});return Map.copyOf(m);}
     private void load(String exchange,String segment,List<Contract> result,Map<String,Future> fut) throws Exception {
         var request=HttpRequest.newBuilder(URI.create("https://assets.upstox.com/market-quote/instruments/exchange/"+exchange+".json.gz")).timeout(Duration.ofSeconds(45)).GET().build();
         var response=http.send(request,HttpResponse.BodyHandlers.ofByteArray());

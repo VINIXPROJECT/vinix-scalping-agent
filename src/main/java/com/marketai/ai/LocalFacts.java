@@ -73,6 +73,7 @@ public final class LocalFacts {
             }
         }
         if (!Double.isNaN(best)) {
+            if (age >= 1) { double back = 1e18; for (int j = 0; j < age; j++) back = Math.min(back, lo(bars.get(t - 1 - j), s)); m.put("retest" + name, r2((back - best) / range1)); } // how close price came to the level again since
             m.put("broken" + name, r2(s * best)); m.put("brokenAge" + name, age); m.put("beyond" + name, r2((s * last.close() - best) / range1));
         }
     }

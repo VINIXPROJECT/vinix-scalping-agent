@@ -71,6 +71,8 @@ public class ExitWatch {
         this.ai = ai; this.brain = brain; this.shadow = shadow; this.paper = paper; this.ledger = ledger; this.ticks = ticks; this.data = data; this.telegram = telegram;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false) com.marketai.phase4.RunHealth health = new com.marketai.phase4.RunHealth();
+    static final String PART = "Exit watch";
     // ------------------------------------------------------------------ pure helpers (tested)
     /** True only for a clear EXIT answer. Anything else (HOLD, empty, odd text, no answer) means hold. */
     static boolean wantsExit(JsonNode r) { return r != null && "EXIT".equalsIgnoreCase(r.path("action").asText("").trim()); }
@@ -97,10 +99,10 @@ public class ExitWatch {
             Instant now = Instant.now();
             judgeOld(now);
             boolean on = brain.active() && brain.on(AgentScore.EXIT_WATCH);
-            if (!on || !Candles.isSession(now)) { note = on ? "market closed" : "off (AI trader off, crew AI off or the exit watch switched off)"; return; }
+            if (!on || !Candles.isSession(now)) { health.ok(PART, 0); note = on ? "market closed" : "off (AI trader off, crew AI off or the exit watch switched off)"; return; }
             var open = positions();
-            if (open.isEmpty()) { note = "no open positions"; return; }
-            int n = 0;
+            if (open.isEmpty()) { note = "no open positions"; health.ok(PART, 60); return; }
+            int n = 0, bad = 0;
             for (var p : open) {
                 if (n >= MAX_PER_TICK) break;
                 if (Duration.between(p.since(), now).compareTo(MIN_HOLD) < 0) continue;
@@ -108,11 +110,11 @@ public class ExitWatch {
                 if (last != null && Duration.between(last, now).compareTo(ASK_EVERY) < 0) continue;
                 asked.put(p.id(), now);
                 n++;
-                check(p, now);
+                try { check(p, now); } catch (RuntimeException e) { bad++; health.fail(PART, p.label(), "looking at one position", e); } // the next position is still looked at; stops and targets run elsewhere
             }
             asked.keySet().retainAll(open.stream().map(Pos::id).toList());
-            note = "watching " + open.size() + " open position(s)";
-        } catch (RuntimeException ignored) { }
+            note = "watching " + open.size() + " open position(s)" + (bad > 0 ? ", " + bad + " could not be looked at" : ""); if (bad == 0) health.ok(PART, 60);
+        } catch (RuntimeException e) { note = "error, trying again in a minute; stops and targets are not affected"; health.fail(PART, "-", "the whole pass", e); }
     }
 
     private List<Pos> positions() {
@@ -157,7 +159,7 @@ public class ExitWatch {
                 d.put("vwap", c.ai().vwap()); d.put("ema9", c.ai().ema9()); d.put("ema20", c.ai().ema20());
                 d.put("prevDayHigh", c.prevHigh()); d.put("prevDayLow", c.prevLow());
             }
-        } catch (RuntimeException ignored) { }
+        } catch (RuntimeException e) { health.fail(PART, p.label(), "reading the candles", e); }
         String task = """
                 You are the exit watcher on a small intraday options crew. One trade is open and its stop and target are already in place. Your only job: say whether
                 the picture has CLEARLY turned against the trade so that leaving now is better than waiting for the stop. Typical signs: the underlying has lost VWAP and both EMAs
@@ -171,13 +173,13 @@ public class ExitWatch {
         try { // the price after the answer, because that is when one could have left
             var after = ticks.fresh(p.optionKey());
             if (after != null && after.bid().signum() > 0) shadow.exitAdvice(p.id(), after.bid().doubleValue(), a.reason, Instant.now());
-        } catch (RuntimeException ignored) { }
+        } catch (RuntimeException e) { health.fail(PART, p.label(), "writing the advice down", e); }
         boolean ce = "CE".equals(p.direction());
         if (!ai.local() && p.real() && brain.mode() == CrewBrain.Mode.LIVE) {
             boolean moved = false;
-            try { moved = ledger.raiseUnderlyingStop(p.id(), tightenedStop(ce, uNow)); } catch (RuntimeException ignored) { }
+            try { moved = ledger.raiseUnderlyingStop(p.id(), tightenedStop(ce, uNow)); } catch (RuntimeException e) { health.fail(PART, p.label(), "moving the exit level", e); }
             a.acted = moved;
-            try { telegram.send("EXIT WATCH: the AI asked to leave " + p.label() + " early" + (moved ? " and the exit has been triggered." : " (the exit level was already at or past the price).") + " Reason: " + a.reason); } catch (RuntimeException ignored) { }
+            try { telegram.send("EXIT WATCH: the AI asked to leave " + p.label() + " early" + (moved ? " and the exit has been triggered." : " (the exit level was already at or past the price).") + " Reason: " + a.reason); } catch (RuntimeException e) { health.fail(PART, p.label(), "sending the message", e); }
         }
         synchronized (this) { advices.add(a); while (advices.size() > KEEP) advices.remove(0); }
     }

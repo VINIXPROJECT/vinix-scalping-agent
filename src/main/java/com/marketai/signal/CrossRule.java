@@ -55,10 +55,11 @@ public final class CrossRule {
     private static boolean quiet(List<Ohlcv> five, double atr) { var r = five.subList(Math.max(0, five.size() - 114), five.size() - 14).stream().mapToDouble(b -> b.high() - b.low()).sorted().toArray(); return r.length >= 40 && atr < ALIVE * r[r.length / 2]; }
 
     /** The price has moved since the reading: is the plan still sound? The same questions as for a scalp, with this rule's own distances. */
-    public static String invalid(boolean put, double stop, double target, double spot, double range1) {
+    public static String invalid(boolean put, double stop, double target, double spot, double range1) { return invalid(put, stop, target, spot, range1, 1.2); }
+    public static String invalid(boolean put, double stop, double target, double spot, double range1, double minReward) {
         if (!(spot > 0) || !(range1 > 0) || !Double.isFinite(stop) || !Double.isFinite(target)) return "missing price data";
         if (put ? !(target < spot && spot < stop) : !(stop < spot && spot < target)) return "price is already beyond the stop or the target";
         double risk = Math.abs(spot - stop), reward = Math.abs(target - spot);
-        return reward < 1.2 * risk ? "the reward is too small for the risk now" : risk < 0.5 * range1 || risk > 8 * range1 ? "the stop is too close or too far away" : null;
+        return reward < minReward * risk ? "the reward is too small for the risk now" : risk < 0.5 * range1 || risk > 8 * range1 ? "the stop is too close or too far away" : null;
     }
 }

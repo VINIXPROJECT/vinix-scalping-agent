@@ -19,7 +19,7 @@ class CrossOnceTest {
         assertTrue(AgentRunner.crossTraded(Stream.of(), x, "B", null), "a cross without a name is never traded");
     }
     @Test void theLowerChargesLimitIsForPaperOnly() {
-        assertEquals(0.8, AgentRunner.PAPER_NET_RR, 1e-9); var c = AuditConfig.defaults(); assertEquals(1.2, c.minNetRR, 1e-9); assertEquals(0.8, c.paperMinNetRR, 1e-9);
+        var c = AuditConfig.defaults(); assertEquals(1.2, c.minNetRR, 1e-9); assertEquals(0.8, c.paperMinNetRR, 1e-9);
     }
     /** The path of the paper tests must not contain a way to an order, whatever is changed around it later. */
     @Test void aCrossCanNeverBecomeARealOrder() throws Exception {

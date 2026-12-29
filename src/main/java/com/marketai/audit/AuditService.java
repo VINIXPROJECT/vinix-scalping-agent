@@ -57,6 +57,16 @@ public class AuditService {
         this.maxPerScan = Integer.parseInt(env.getProperty("audit.max-per-scan", "3"));
     }
 
+    /** The least win per rupee at risk, after charges, for a trade on paper (audit.paper-min-net-rr). A real order needs min-net-rr. */
+    public double paperMinNetRR() { return cfg.paperMinNetRR; }
+    /** The same sums as in the safety check, on the price that would really be paid: null when charges, slippage and the gap between bid and ask leave enough, otherwise why not. Pure apart from the settings. */
+    public String costProblem(double entry, double stop, double target, int quantity, double bid, double ask) { return costProblem(cfg, entry, stop, target, quantity, bid, ask); }
+    static String costProblem(AuditConfig cfg, double entry, double stop, double target, int quantity, double bid, double ask) {
+        double slip = cfg.slippageBps / 10000.0, gap = Math.max(0, ask - bid) * quantity, gain = (target - entry) * quantity, loss = (entry - stop) * quantity;
+        double gainCost = cfg.cost.roundTrip(entry, target, quantity) + (entry + target) * slip * quantity + gap, lossCost = cfg.cost.roundTrip(entry, stop, quantity) + (entry + stop) * slip * quantity + gap;
+        if (!(gain > gainCost) || !(loss > 0)) return "the gain at the target does not cover the charges any more"; double share = gainCost / gain, rr = (gain - gainCost) / (loss + lossCost);
+        return share > cfg.maxCostShare ? String.format(java.util.Locale.ROOT, "charges are %.0f%% of the gain, at most %.0f%%", share * 100, cfg.maxCostShare * 100) : rr < cfg.paperMinNetRR ? String.format(java.util.Locale.ROOT, "win after all costs is %.2f times the loss, needs %.1f", rr, cfg.paperMinNetRR) : null;
+    }
     public int maxPerScan() { return Math.max(1, maxPerScan); }
 
     private synchronized Contract contract(String key) {

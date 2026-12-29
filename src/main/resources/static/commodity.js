@@ -2,6 +2,8 @@
 (()=>{'use strict';
  const el=(t,c,...k)=>{const e=document.createElement(t);if(c)e.className=c;for(const x of k)if(x!=null)e.append(x);return e};
  const svg=(t,a,...k)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',t);for(const n in a)e.setAttribute(n,a[n]);e.append(...k);return e};
+ const under=(v,...l)=>el('span','cmwhat',v,...l.filter(Boolean).map(x=>el('small',null,x)));
+ const what=t=>el('span','cmwhat',el('b',null,t.name),t.contract?el('small',null,t.contract):null,t.quantity?el('small',null,`${t.side>0?'Bought':'Sold'} ${t.quantity}`):null);
  const API='/api/v1/commodity',NA='Not known',IST={timeZone:'Asia/Kolkata'};
  const fill=(b,...k)=>b.replaceChildren(...k.filter(x=>x!=null));
  const get=async(u,o)=>{try{const r=await fetch(u,{cache:'no-store',...o});return r.ok?await r.json():null}catch(e){return null}};
@@ -106,8 +108,8 @@
   if(same('trades',D.trades.map(r=>[r.t.id,r.t.status,r.t.stop,r.t.status==='OPEN'?Math.round(r.liveNet):r.t.netInr])))return;
   const body=r=>()=>{const t=r.t;return el('div','cmdetail',el('dl','cmfacts',fact('Trade number',t.id),fact('Strategy',`${t.strategy} (${t.version})`),fact('Contract',t.contract),fact('Signal',when(t.signalAt)+' at '+px(t.signalPrice)),fact('Quantity',t.quantity),fact('Risk at the start',inr(t.riskInr)),fact('Before costs',t.grossInr==null?'Still open':plus(t.grossInr)),fact('Costs',inr(t.costsInr==null?t.plannedCosts:t.costsInr)+(t.costsInr==null?' planned':'')),fact('Positions then',t.buildup||NA)),
     el('h3',null,'Stop changes'),t.stops.length?el('ul','cmplain',...t.stops.map(s=>el('li',null,`${when(s.at)}: from ${px(s.from)} to ${px(s.to)}. ${s.why}.`))):el('p','cmnote','The stop was not moved.'),el('h3',null,'Checks at the entry'),steps(t.checks))};
-  trades.replaceChildren(el('section','panel',el('h2',null,'Paper trades'),el('p','viewlead','One lot each. Results are after brokerage, taxes and one tick of worse price.'),D.trades.length?table(['Time','Commodity','Side','Entry','Stop','Target','Exit','How it ended','Result',''],D.trades.flatMap(r=>{const t=r.t,o=t.status==='OPEN',n=o?r.liveNet:t.netInr;
-   return more(t.id,[when(t.openedAt),el('b',null,t.name),word(t.side),px(t.entry),px(t.stop)+(t.stops.length?' (moved)':''),px(t.target),o?'':px(t.exit),o?badge('Open','wait'):`${t.exitReason}, ${when(t.closedAt)}`,el('span','cmnum '+tone(n),plus(n)),''],10,body(r))}),'Paper trades'):el('p','cmnote','No trade yet. Every check must pass first, so some days have none.')))}
+  trades.replaceChildren(el('section','panel',el('h2',null,'Paper trades'),el('p','viewlead','One lot of futures each. The amounts under stop and target are what it would lose or make after costs. Results are after brokerage, taxes and one tick of worse price.'),D.trades.length?table(['Time','Commodity','Side','Entry','Stop','Target','Exit','How it ended','Result',''],D.trades.flatMap(r=>{const t=r.t,o=t.status==='OPEN',n=o?r.liveNet:t.netInr;
+   return more(t.id,[when(t.openedAt),what(t),word(t.side),px(t.entry),under(px(t.initialStop),`${plus(-t.riskInr)} if hit`,t.stops.length?'moved to '+px(t.stop):null),under(px(t.target),`${plus(Math.abs(t.target-t.entry)*t.perPoint-t.plannedCosts)} if reached`),o?'':px(t.exit),o?badge('Open','wait'):under(t.exitReason,when(t.closedAt)),el('span','cmnum '+tone(n),plus(n)),''],10,body(r))}),'Paper trades'):el('p','cmnote','No trade yet. Every check must pass first, so some days have none.')))}
  function paintRefused(){
   if(same('ref',D.refusals.map(r=>[r.id,r.at,r.looks,r.tradedLater])))return;
   refused.replaceChildren(el('section','panel',el('h2',null,'Signals that were not traded'),el('p','viewlead','Each line is one cross of the 50 EMA, with the reason it was left out the last time it was checked.'),D.refusals.length?table(['Last checked','Commodity','Side','Price','What was missing',''],D.refusals.flatMap(r=>{const bad=r.checks.filter(c=>!c.ok);
@@ -125,6 +127,6 @@
  function paint(){if(!D)return;if(!D.cards.some(c=>c.id===sel))sel=D.cards[0].id;paintHead();paintPauses();paintTiles();paintSide();paintBelow();paintTrades();paintRefused();paintResults();paintTest()}
  function take(d){if(d&&d.cards){lost=false;D=d;paint()}else if(D){lost=true;paintHead()}else wait.textContent='The app does not answer. Is it running, and are you signed in?'}
  let candleAt='';let asking=false;async function tick(){if(asking)return;asking=true;let d;try{d=await get(API)}finally{asking=false}if(!on)return;take(d);const c=card(),k=c?[c.id,c.candleAt,c.trade&&c.trade.t.stop,c.trade&&c.trade.t.id].join():'';if(k!==candleAt||!C||beat++%10===0){candleAt=k;loadChart()}else paintChart()}
- window.VxCommodityKit={el,badge,fact,button,table,get,same,px,inr,plus,big,tone,when,hm};
+ window.VxCommodityKit={el,badge,fact,button,table,what,under,get,same,px,inr,plus,big,tone,when,hm};
  window.VxCommodity={live,trades,refused,results,start(){if(on)return;on=true;tick();timer=setInterval(tick,3000)},stop(){on=false;clearInterval(timer)}};
 })();

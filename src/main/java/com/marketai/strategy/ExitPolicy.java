@@ -35,6 +35,15 @@ public final class ExitPolicy {
         return evidence(closed.stream().filter(s -> ShadowTracker.groupOf(s.strategy).equals(group)).toList());
     }
 
+    /**
+     * May the rule move the exit of a real position? The 20 trades and 0.05R of evidence() only say that it is worth a closer look. For real money the gain must also show on the later 40% of the
+     * trades, which nobody has used to choose anything: at least 20 of them on 5 days, and clearly above chance.
+     */
+    public static boolean approved(List<ShadowTracker.Shadow> closed, String group) {
+        if (!evidence(closed, group).proven()) return false; var l = closed.stream().filter(s -> ShadowTracker.groupOf(s.strategy).equals(group) && s.trailTracked && s.trailPnlKnown && ShadowTracker.verified(s) && s.created != null && s.entry > s.premiumStop && s.quantity > 0).sorted(java.util.Comparator.comparing((ShadowTracker.Shadow s) -> s.created)).toList();
+        var later = l.subList((int) Math.floor(l.size() * .6), l.size()); return ExitTrials.holdsLater(later.stream().map(s -> (s.trailPnlInr - s.pnlInr) / ((s.entry - s.premiumStop) * s.quantity * (s.riskScale > 0 ? s.riskScale : 1))).toList(), later.stream().map(s -> com.marketai.audit.Candles.day(s.created)).distinct().count());
+    }
+
     /** How the policy would have done on the closed single-leg trades that were tracked with it. Pure. */
     public static Evidence evidence(List<ShadowTracker.Shadow> closed) {
         int n = 0, p = 0; double sr = 0, st = 0, ir = 0, it = 0;

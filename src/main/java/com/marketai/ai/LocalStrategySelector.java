@@ -36,7 +36,8 @@ public final class LocalStrategySelector {
     }
 
     /** Every setup that was looked at, best first: ready ones, then ones to wait for, then the rest. */
-    public static List<Setup> evaluate(Map<String, Object> d, boolean puts) {
+    public static List<Setup> evaluate(Map<String, Object> d, boolean puts) { return evaluate(d, puts, LocalRules.NOW); }
+    static List<Setup> evaluate(Map<String, Object> d, boolean puts, LocalRules rules) {
         var out = new ArrayList<Setup>();
         double spot = LocalAgents.n(d, "price"), r = LocalAgents.n(d, "range1m"), ext = LocalAgents.n(d, "priceVsEma21InRanges"), slope = LocalAgents.n(d, "ema9SlopeRanges5bars");
         if (!(spot > 0 && r > 0) || Double.isNaN(ext) || Double.isNaN(slope) || LocalAgents.map(d.get("localFacts")).isEmpty())
@@ -44,7 +45,7 @@ public final class LocalStrategySelector {
         String regime = String.valueOf(d.get("regime"));
         for (boolean put : puts ? new boolean[]{false, true} : new boolean[]{false}) {
             var ok = allowed(regime, put);
-            if (ok.contains(ScalpFamily.BREAKOUT)) out.add(breakout(d, put, spot, r, regime));
+            if (ok.contains(ScalpFamily.BREAKOUT)) out.add(breakout(d, put, spot, r, regime, rules));
             if (ok.contains(ScalpFamily.PULLBACK)) out.add(pullback(d, put, spot, r));
             if (ok.contains(ScalpFamily.RETEST)) out.add(retest(d, put, spot, r));
             if (ok.contains(ScalpFamily.RANGE)) out.add(range(d, put, spot, r));
@@ -56,11 +57,12 @@ public final class LocalStrategySelector {
     }
 
     // ------------------------------------------------------------------ the kinds
-    static Setup breakout(Map<String, Object> d, boolean put, double spot, double r, String regime) {
+    static Setup breakout(Map<String, Object> d, boolean put, double spot, double r, String regime) { return breakout(d, put, spot, r, regime, LocalRules.NOW); }
+    static Setup breakout(Map<String, Object> d, boolean put, double spot, double r, String regime, LocalRules rules) {
         int s = put ? -1 : 1; var f = facts(d); String F = ScalpFamily.BREAKOUT;
         if (!trend(d, put) && !"BREAKOUT_TRANSITION".equals(regime)) return no(F, put, "AGAINST_TREND", "the averages do not point this way");
         if (against(d, put)) return no(F, put, "AGAINST_TREND", "the 5-minute trend points the other way");
-        var v = FalseBreakoutDetector.judge(d, put);
+        var v = FalseBreakoutDetector.judge(d, put, rules.oldBreaks());
         if (v.kind() == FalseBreakoutDetector.Kind.TRAP) return no(F, put, put ? "FAILED_BREAKDOWN" : "FAILED_BREAKOUT", v.why());
         if (v.kind() == FalseBreakoutDetector.Kind.NONE) { // just under a level: wait for it to break
             double near = nearest(d, put, spot, 0.02 * r);
@@ -70,9 +72,14 @@ public final class LocalStrategySelector {
         if (v.kind() == FalseBreakoutDetector.Kind.WEAK)
             return v.beyond() > FalseBreakoutDetector.MAX_BEYOND ? no(F, put, "EXTENDED", v.why()) : wait(F, put, LocalAgents.n(f, put ? "lastLow" : "lastHigh") + s * 0.1 * r, 45, v.why() + "; wait for follow-through");
         if (s * (spot - v.level()) < 0.05 * r) return no(F, put, put ? "FAILED_BREAKDOWN" : "FAILED_BREAKOUT", "price has fallen back to the broken level");
+        if (v.kind() == FalseBreakoutDetector.Kind.RETEST) { // not the break itself any more: its own stop, time and demand on the option
+            if (!allowed(regime, put).contains(ScalpFamily.RETEST)) return no(ScalpFamily.RETEST, put, "NO_CONFIRMATION", "a retest is not traded in this kind of market");
+            double low = s * v.level() + LocalAgents.n(f, put ? "retestDown" : "retestUp") * r;
+            return finish(d, ScalpFamily.RETEST, put, spot, r, Math.min(s * v.level() - 0.3 * r, low - 0.15 * r) * s, multiple(ScalpFamily.RETEST), common(d, put) + 20, 12, v.why());
+        }
         double stop = Math.min(s * v.level() - 0.3 * r, s * spot - MIN_RISK * r) * s;
-        int score = common(d, put) + 15 + (int) Math.min(10, v.beyond() * 10);
-        return finish(d, F, put, spot, r, stop, multiple(F), score, "HIGH_VOLATILITY".equals(regime) ? 6 : 9, "a level broke and the close confirms it (" + v.why() + ")");
+        int score = common(d, put) + rules.bonus() + (int) Math.min(10, v.beyond() * 10);
+        return finish(d, F, put, spot, r, stop, multiple(F), score, "HIGH_VOLATILITY".equals(regime) ? 6 : 9, rules.minBreak(), "a level broke and the close confirms it (" + v.why() + ")");
     }
 
     static Setup pullback(Map<String, Object> d, boolean put, double spot, double r) {
@@ -155,6 +162,18 @@ public final class LocalStrategySelector {
         return best;
     }
 
+    /**
+     * A setup that was found up to a minute and a half ago, judged again on the picture of now: the kind of market must still allow it, trend and momentum must not have turned, the last candle must
+     * not speak against it, and no new level may stand before its target. Null = still valid. It only refuses; levels and price are checked elsewhere. Pure.
+     */
+    public static String gone(Map<String, Object> d, boolean put, String family, double target) {
+        String regime = String.valueOf(d.get("regime")); int s = put ? -1 : 1; double spot = LocalAgents.n(d, "price"), r = LocalAgents.n(d, "range1m"), slope = s * LocalAgents.n(d, "ema9SlopeRanges5bars"); if (!(spot > 0 && r > 0)) return "the picture of the market is missing";
+        if (!allowed(regime, put).contains(family)) return "the market changed to " + regime.toLowerCase(Locale.ROOT).replace('_', ' ') + ", which does not allow this kind of trade";
+        boolean turn = ScalpFamily.RANGE.equals(family) || ScalpAi.RECLAIM.equals(family) || ScalpAi.REJECTION.equals(family);
+        if (!turn && against(d, put)) return "the 5-minute trend turned against it"; if (!turn && !(slope > 0)) return "the momentum is gone"; if (candle(d, !put, 0.6, 0.65)) return "the last candle turned against it";
+        double level = turn && ScalpFamily.RANGE.equals(family) ? Double.NaN : nearest(d, put, spot, 0.02 * r); return Double.isFinite(level) && s * (target - level) > 0 ? "a new level stands before the target" : null;
+    }
+
     /** How many times the risk each kind aims for when nothing is in the way. A range trade aims for the other edge instead. */
     static double multiple(String family) { return ScalpFamily.RETEST.equals(family) ? 1.7 : ScalpFamily.RANGE.equals(family) ? Double.POSITIVE_INFINITY : ScalpAi.RECLAIM.equals(family) || ScalpAi.REJECTION.equals(family) ? 1.6 : 1.8; }
     /** The same level and the same sums as in finish(), for a setup that was left out because of LOW_ROOM. Null when they are not known. */
@@ -168,7 +187,8 @@ public final class LocalStrategySelector {
         return level == LocalAgents.n(d, put ? "openingRangeLow" : "openingRangeHigh") ? "the opening range " + side : "the " + side + " of the last 20 minutes";
     }
 
-    private static Setup finish(Map<String, Object> d, String family, boolean put, double spot, double r, double stop, double multiple, int score, int minutes, String why) {
+    private static Setup finish(Map<String, Object> d, String family, boolean put, double spot, double r, double stop, double multiple, int score, int minutes, String why) { return finish(d, family, put, spot, r, stop, multiple, score, minutes, MIN_SCORE, why); }
+    private static Setup finish(Map<String, Object> d, String family, boolean put, double spot, double r, double stop, double multiple, int score, int minutes, int least, String why) {
         int s = put ? -1 : 1; double risk = s * (spot - stop);
         if (!Double.isFinite(risk) || risk <= 0) return no(family, put, "NO_CONFIRMATION", "no stop level");
         if (risk > MAX_RISK * r) return no(family, put, "EXTENDED", "the level that proves the trade wrong is too far away");
@@ -182,7 +202,7 @@ public final class LocalStrategySelector {
         if (!(reward >= MIN_RR * risk)) return new Setup(family, put, Status.NO, Double.NaN, stop, spot + s * Math.max(reward, 0), minutes, score, "LOW_ROOM", "a level leaves too little room to the target");
         boolean turn = ScalpAi.RECLAIM.equals(family) || ScalpAi.REJECTION.equals(family);
         score = Math.max(0, Math.min(100, score + (reward >= 1.6 * risk ? 5 : 0)));
-        if (score < (turn ? MIN_REVERSAL_SCORE : MIN_SCORE)) return new Setup(family, put, Status.NO, Double.NaN, stop, target, minutes, score, "NO_CONFIRMATION", "too little evidence (" + score + " of 100)");
+        if (score < (turn ? MIN_REVERSAL_SCORE : least)) return new Setup(family, put, Status.NO, Double.NaN, stop, target, minutes, score, "NO_CONFIRMATION", "too little evidence (" + score + " of 100)");
         return new Setup(family, put, Status.READY, Double.NaN, stop, target, minutes, score, null, why);
     }
 

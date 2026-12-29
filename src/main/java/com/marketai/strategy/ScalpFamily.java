@@ -12,19 +12,37 @@ import java.util.*;
 public final class ScalpFamily {
     private ScalpFamily() {}
 
-    /** minPremiumPct: how far the option may have moved over about 5 minutes; a breakout needs a rise, a reversal may start from a fall. */
-    public record Rules(String id, String label, int minMinutes, int maxMinutes, double minPremiumPct, boolean live) {}
+    /**
+     * minPremiumPct: how far the option may have moved over about 5 minutes; a breakout needs a rise, a reversal may start from a fall. Last: what its last minute must show. RISING: it goes up now,
+     * needed for a break and for every turn. STEADY: it has stopped falling, enough for a pullback or a retest, where the option is still down when the index has only just turned.
+     */
+    public record Rules(String id, String label, int minMinutes, int maxMinutes, double minPremiumPct, boolean live, Last last) {}
+    public enum Last { RISING, STEADY }
+    /** A last minute above this counts as steady: about one tick of an option of 20 rupees, a few ticks of a dearer one. */
+    public static final double STEADY_PCT = -0.3;
 
     public static final String BREAKOUT = "BREAKOUT", PULLBACK = "PULLBACK", RETEST = "RETEST", RANGE = "RANGE", OTHER = "OTHER";
     private static final Map<String, Rules> ALL = new LinkedHashMap<>();
     static {
-        for (var r : List.of(new Rules(BREAKOUT, "Breakout", 5, 12, 0, true), new Rules(PULLBACK, "Pullback in a trend", 8, 20, -2, true),
-                new Rules(RETEST, "Breakout and retest", 8, 20, -2, true), new Rules(RANGE, "Range edge", 5, 15, -5, false),
-                new Rules(ScalpAi.RECLAIM, "Failed fall", 5, 20, -5, false), new Rules(ScalpAi.REJECTION, "Failed rise", 5, 20, -5, false),
-                new Rules(OTHER, "Other momentum", 5, 20, -2, false))) ALL.put(r.id(), r);
+        for (var r : List.of(new Rules(BREAKOUT, "Breakout", 5, 12, 0, true, Last.RISING), new Rules(PULLBACK, "Pullback in a trend", 8, 20, -2, true, Last.STEADY),
+                new Rules(RETEST, "Breakout and retest", 8, 20, -2, true, Last.STEADY), new Rules(RANGE, "Range edge", 5, 15, -5, false, Last.RISING),
+                new Rules(ScalpAi.RECLAIM, "Failed fall", 5, 20, -5, false, Last.RISING), new Rules(ScalpAi.REJECTION, "Failed rise", 5, 20, -5, false, Last.RISING),
+                new Rules(OTHER, "Other momentum", 5, 20, -2, false, Last.RISING))) ALL.put(r.id(), r);
     }
 
     public static Rules rules(String id) { return ALL.getOrDefault(id == null ? OTHER : id, ALL.get(OTHER)); }
+    /**
+     * The one rule for the option's own price, used when the option is chosen and again when it is bought. five and one = its move in percent over about five minutes and over the last minute;
+     * null or not a number = unknown, and unknown is a no. Null = fine, otherwise "CODE: reason". The same for calls and puts, because it is the bought option's own price.
+     */
+    public static String premium(String family, Double five, Double one) {
+        var r = rules(family); String kind = r.label().toLowerCase(Locale.ROOT);
+        if (five == null || !Double.isFinite(five)) return "PREMIUM_UNKNOWN: no option price from about 5 minutes ago to compare with";
+        if (one == null || !Double.isFinite(one)) return "PREMIUM_UNKNOWN: no option price from about a minute ago to compare with";
+        if (BREAKOUT.equals(r.id()) ? five <= r.minPremiumPct() : five < r.minPremiumPct()) return String.format(Locale.ROOT, "PREMIUM_NOT_CONFIRMING: the option moved %+.1f%% in the last 5 minutes; this kind of trade (%s) needs %s%.0f%%", five, kind, BREAKOUT.equals(r.id()) ? "more than " : "at least ", r.minPremiumPct());
+        if (r.last() == Last.RISING ? !(one > 0) : !(one >= STEADY_PCT)) return String.format(Locale.ROOT, "PREMIUM_NOT_CONFIRMING: the option moved %+.1f%% in the last minute; this kind of trade (%s) needs %s", one, kind, r.last() == Last.RISING ? "a rise" : "a price that has stopped falling");
+        return null;
+    }
     public static boolean live(String id) { return id != null && ALL.containsKey(id) && ALL.get(id).live(); }
     /** The AI's word for a kind it may name itself, or null. */
     public static String named(String raw) { String s = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT); return List.of(BREAKOUT, PULLBACK, RETEST, RANGE).contains(s) ? s : null; }
@@ -34,7 +52,8 @@ public final class ScalpFamily {
 
     public static boolean broke(ScalpIndicators.Snap snap, boolean put) { return snap.events().stream().anyMatch(e -> e.startsWith("broke ") && e.contains(put ? "low" : "high")); }
 
-    static boolean fits(String id, ScalpAi.Decision dec, ScalpIndicators.Snap snap) {
+    static boolean fits(String id, ScalpAi.Decision dec, ScalpIndicators.Snap snap) { return fits(id, dec, snap, false); }
+    private static boolean fits(String id, ScalpAi.Decision dec, ScalpIndicators.Snap snap, boolean old) {
         var d = snap.data(); boolean put = dec.put(); int side = put ? -1 : 1; double range = snap.range1(), spot = snap.spot();
         boolean candle = d.get("lastCandle") instanceof Map<?, ?> c && c.get("green") instanceof Boolean g && g == !put; // the last candle closed in the trade's direction
         switch (id) {
@@ -46,7 +65,9 @@ public final class ScalpFamily {
                     double level = num(d, k), away = side * (spot - level) / range;
                     if (away >= 0 && away <= 1.5 && side * (extreme - level) >= range) return true;
                 }
-                return false;
+                if (old || dec.reason() == null || !dec.reason().startsWith("LOCAL ")) return false; // the line below came with local-v4: older rules, order-flow rules and Claude keep the reading they had
+                double back = num(facts(d), put ? "retestDown" : "retestUp"); // or: a level broke a candle or two ago, price touched it again and turned away
+                return back <= com.marketai.ai.FalseBreakoutDetector.TOUCH && back >= -com.marketai.ai.FalseBreakoutDetector.TOO_DEEP;
             }
             case PULLBACK: { // the trend is on our side and price is back near its average, not far beyond it
                 double ext = side * num(d, "priceVsEma21InRanges");
@@ -60,10 +81,12 @@ public final class ScalpFamily {
         }
     }
 
-    public static String of(ScalpAi.Decision dec, ScalpIndicators.Snap snap) {
+    public static String of(ScalpAi.Decision dec, ScalpIndicators.Snap snap) { return of(dec, snap, false); }
+    /** old: the kinds as local-v3 told them apart. */
+    public static String of(ScalpAi.Decision dec, ScalpIndicators.Snap snap, boolean old) {
         if (dec.setup() != null) return dec.setup();
-        if (dec.family() != null && fits(dec.family(), dec, snap)) return dec.family();
-        for (String id : List.of(BREAKOUT, RETEST, PULLBACK, RANGE)) if (fits(id, dec, snap)) return id;
+        if (dec.family() != null && fits(dec.family(), dec, snap, old)) return dec.family();
+        for (String id : List.of(BREAKOUT, RETEST, PULLBACK, RANGE)) if (fits(id, dec, snap, old)) return id;
         return OTHER;
     }
 

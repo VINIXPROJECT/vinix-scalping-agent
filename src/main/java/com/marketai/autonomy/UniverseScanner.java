@@ -73,12 +73,31 @@ public class UniverseScanner {
   String auth=authentication();
   if(!"VALID".equals(auth)){stopLive("Authentication: "+auth);return;}
 
-  if(researchFeed.isConnected())failedConnects=0;
+  if(researchFeed.isConnected()){failedConnects=0;stood=true;}else if(stood){stood=false;attempted=Instant.EPOCH;} // it was fine until now: open it again at once, and only then wait longer and longer
+  if(session()&&researchFeed.isConnected())watchFeed(Instant.now());
   if((!researchFeed.isConnected() || !subscribed.containsAll(execution.protectedKeys())) && attempted.plusSeconds(backoffSeconds(failedConnects)).isBefore(Instant.now())){
    refresh(); if(groups.isEmpty()){liveNote="No eligible catalog instruments";return;}
    subscribe(groups.keySet(),selected);
   }
  }
+ /** Seconds without a single index price after which the line counts as broken although it says it is connected. Single futures: see FutureHealth. */
+ static final int SILENT=60;
+ /** Nothing comes any more, for no index: open the line again. Pure. */
+ static boolean silent(Collection<String> indices,java.util.function.Function<String,Instant> last,Instant since,long wait,Instant now){return !indices.isEmpty()&&indices.stream().allMatch(k->{var t=last.apply(k);return !(t==null||t.isBefore(since)?since:t).plusSeconds(wait).isAfter(now);});}
+ /** One minute, and twice as long after every new connection that stayed silent too (at most 16 minutes): on a market holiday the line is not opened again all day. */
+ static long silentSeconds(int inVain){return (long)SILENT<<Math.min(4,Math.max(0,inVain));}
+ private Instant lineSince=Instant.EPOCH; private int feedRepairs, inVain; private boolean stood;
+ private Instant lastTick(String key){var t=ticks.latest(key);return t==null?null:t.receivedTime();}
+ private void watchFeed(Instant now){
+  if(priority().stream().map(this::lastTick).anyMatch(t->t!=null&&t.isAfter(lineSince)))inVain=0;
+  if(silent(priority(),this::lastTick,lineSince,silentSeconds(inVain),now)){feedRepairs++;inVain++;liveNote="Connected but silent for a minute; connecting again";researchFeed.disconnect();attempted=Instant.EPOCH;return;}
+ }
+ /** One contract again, without touching the others. False when it could not be sent; the next try comes later. */
+ public synchronized boolean askAgain(String key){
+  if(key==null||!researchFeed.isConnected())return false;feedRepairs++;
+  try{if(subscribed.contains(key))researchFeed.updateSubscriptions(List.of(),List.of(key));researchFeed.updateSubscriptions(List.of(key),List.of());var all=new HashSet<>(subscribed);all.add(key);subscribed=Set.copyOf(all);return true;}catch(RuntimeException e){liveNote="A silent index future could not be asked for again: "+e.getMessage();return false;}
+ }
+ public synchronized int feedRepairs(){return feedRepairs;}
  public synchronized boolean ready(){return connected() && "VALID".equals(authentication());}
  public synchronized List<OptionInstrument> rotate(){
   refresh(); if(!"VALID".equals(authentication())){stopLive("Login required");return List.of();}
@@ -110,10 +129,10 @@ public class UniverseScanner {
  }
  /** The near future of each index the strategy follows: the only place where an index has volume (order flow). Three extra streams on the same connection. */
  private List<String> indexFutures(){try{var f=nse.futures();return priority().stream().map(f::get).filter(Objects::nonNull).toList();}catch(RuntimeException e){return List.of();}}
- private void subscribe(Collection<String> keys,List<OptionInstrument> options){attempted=Instant.now();if(!researchFeed.isConnected())failedConnects++;var all=new LinkedHashSet<>(keys);options.forEach(c->all.add(c.instrumentKey()));all.addAll(execution.protectedKeys());all.addAll(indexFutures());try{all.addAll(retained.get());}catch(RuntimeException ignored){}if(researchFeed.isConnected()){var add=new ArrayList<>(all);add.removeAll(subscribed);var remove=new ArrayList<>(subscribed);remove.removeAll(all);try{researchFeed.updateSubscriptions(add,remove);ticks.clear(remove);ticks.clear(add);subscribed=Set.copyOf(all);liveNote="Upstox feed: "+all.size()+" requested subscriptions";return;}catch(Exception e){liveNote="Subscription update failed; reconnecting";}}researchFeed.disconnect();ticks.clear(all);subscribed=Set.copyOf(all);researchFeed.connectAndSubscribe(new ArrayList<>(all));liveNote="Upstox feed: "+all.size()+" subscriptions";}
+ private void subscribe(Collection<String> keys,List<OptionInstrument> options){attempted=Instant.now();if(!researchFeed.isConnected())failedConnects++;var all=new LinkedHashSet<>(keys);options.forEach(c->all.add(c.instrumentKey()));all.addAll(execution.protectedKeys());all.addAll(indexFutures());try{all.addAll(retained.get());}catch(RuntimeException ignored){}if(researchFeed.isConnected()){var add=new ArrayList<>(all);add.removeAll(subscribed);var remove=new ArrayList<>(subscribed);remove.removeAll(all);try{researchFeed.updateSubscriptions(add,remove);ticks.clear(remove);ticks.clear(add);subscribed=Set.copyOf(all);liveNote="Upstox feed: "+all.size()+" requested subscriptions";return;}catch(Exception e){liveNote="Subscription update failed; reconnecting";}}researchFeed.disconnect();ticks.clear(all);subscribed=Set.copyOf(all);lineSince=Instant.now();researchFeed.connectAndSubscribe(new ArrayList<>(all));liveNote="Upstox feed: "+all.size()+" subscriptions";}
  public synchronized boolean connected(){return researchFeed.isConnected();}
  private static double change(List<Double> h){return h.get(h.size()-1)/h.get(Math.max(0,h.size()-3))-1;}
- public synchronized Map<String,Object> status(){long since=rotated.equals(Instant.EPOCH)?0:java.time.Duration.between(rotated,Instant.now()).getSeconds();return Map.ofEntries(Map.entry("underlyings",groups.size()),Map.entry("samples",scanned),Map.entry("warmedUnderlyings",spots.values().stream().filter(h->h.size()>=3).count()),Map.entry("liveNote",liveNote),Map.entry("liveRanks",liveRanks),Map.entry("connected",connected()),Map.entry("regularSession",session()),Map.entry("freshQuotes",session() && connected()?subscribed.stream().filter(k->ticks.fresh(k)!=null).count():0),Map.entry("rotationEverySeconds",lastEverySeconds),Map.entry("nextRotationInSeconds",Math.max(0,lastEverySeconds-since)),Map.entry("optionsWatched",selected.size()));}
+ public synchronized Map<String,Object> status(){long since=rotated.equals(Instant.EPOCH)?0:java.time.Duration.between(rotated,Instant.now()).getSeconds();return Map.ofEntries(Map.entry("underlyings",groups.size()),Map.entry("samples",scanned),Map.entry("warmedUnderlyings",spots.values().stream().filter(h->h.size()>=3).count()),Map.entry("liveNote",liveNote),Map.entry("liveRanks",liveRanks),Map.entry("connected",connected()),Map.entry("regularSession",session()),Map.entry("freshQuotes",session() && connected()?subscribed.stream().filter(k->ticks.fresh(k)!=null).count():0),Map.entry("rotationEverySeconds",lastEverySeconds),Map.entry("nextRotationInSeconds",Math.max(0,lastEverySeconds-since)),Map.entry("optionsWatched",selected.size()),Map.entry("feedRepairs",feedRepairs));}
  public synchronized void liveResearch(){}
  public synchronized void sampleLive(){}
  public boolean hasBrokerExposure(){return execution.busy();}
