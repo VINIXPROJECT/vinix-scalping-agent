@@ -281,6 +281,11 @@ commodity:
   mode: paper                   # the only mode in this phase; any other word stops new trades (it does not switch real orders on)
   telegram: ${COMMODITY_TELEGRAM:true}
   candle-minutes: ${COMMODITY_CANDLE_MINUTES:5}   # 5 or 15
+  strategy: ${COMMODITY_STRATEGY:ema-cross}   # ema-cross = buy only: 50 EMA cross, confirmed by a bullish candle or a pullback, stop at the close of the crossing candle (since 29 Dec 2026)
+                                # ema-fib = the older rules (buy and sell, with momentum, volume and Fibonacci). "confirm", "fibonacci" and "stop.structure-candles" below are only for those
+  cross:                        # only for ema-cross
+    max-candles: 12             # the confirmation must come within this many candles of the cross
+    min-stop-atr: 0.3           # an entry closer to the crossing price than this is refused (1 = one normal candle)
   ema:
     period: 50
     confirm-candles: 4          # a signal must be complete within this many candles of the cross (or of the retest)
@@ -316,7 +321,7 @@ commodity:
     per-trade: ${COMMODITY_RISK:3000}            # INR, most that one lot may lose at the stop, costs included
     daily-loss: ${COMMODITY_DAILY_LOSS:6000}     # INR, then no new trades until the next day
     # per-trade-gold: 5000      # a different limit for one commodity: gold, natgas, zinc, crude
-    max-cost-share: 0.25        # costs may be at most this part of the risk
+    max-cost-share: ${COMMODITY_MAX_COST_SHARE:0.50}   # costs may be at most this part of the risk (was 0.25 until 29 Dec 2026)
     trades-per-day: 6
     trades-per-commodity: 3
     wait-after-loss-minutes: 30

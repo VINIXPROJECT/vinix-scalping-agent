@@ -157,7 +157,7 @@ public class CommodityDesk {
         look(s, l, now);
     }
     void look(CommoditySpec s, Live l, Instant now) {
-        int i = l.last; l.buy = EmaFibStrategy.look(l.series, i, 1, k, s); l.sell = EmaFibStrategy.look(l.series, i, -1, k, s); l.buildup = Buildup.read(l.series, i, k);
+        int i = l.last; l.buy = CrossStrategy.look(k.strategy, l.series, i, 1, k, s); l.sell = CrossStrategy.look(k.strategy, l.series, i, -1, k, s); l.buildup = Buildup.read(l.series, i, k);
         long late = Duration.between(l.series.at[i].plusSeconds(60L * k.frame), now).toSeconds(); boolean current = late <= 60L * k.frame && hours != null && hours.trading(now);
         l.gates = gates(s, l, now); l.note = current ? "Watching" : hours != null && hours.trading(now) ? "The last candle is " + late / 60 + " minutes old, so no new trade is taken from it" : "The market is closed";
         if (!current) return; tellMarket(s, l, now);
@@ -190,14 +190,14 @@ public class CommodityDesk {
                 all.add(Check.of("Order", ran <= 0.5 * d.atr(), ran <= 0.5 * d.atr() ? "Filled on paper at " + entry : "Price had already moved on to " + entry));
             }
         }
-        all.addAll(EmaFibStrategy.fillChecks(d, entry, target, k)); all.addAll(Risk.trade(s, k, d.side(), entry, d.stop(), target)); all.addAll(Risk.day(s, k, state.trades, now, Risk.loss(s, k, d.side(), entry, d.stop())));
+        all.addAll(CrossStrategy.fillChecks(k.strategy, d, entry, target, k)); all.addAll(Risk.trade(s, k, d.side(), entry, d.stop(), target)); all.addAll(Risk.day(s, k, state.trades, now, Risk.loss(s, k, d.side(), entry, d.stop())));
         var bad = all.stream().filter(c -> !c.passed()).toList();
         if (fill == null || fill.price() == null || !bad.isEmpty()) { refuse(s, l, d, key, entry, target, all, bad, now); return; }
 
-        var t = new PaperTrade(); t.id = String.format("C%05d", state.next++); t.commodity = s.id(); t.name = s.name(); t.contractKey = l.contract.key(); t.contract = l.contract.symbol(); t.strategy = EmaFibStrategy.NAME; t.version = EmaFibStrategy.VERSION; t.signalKey = key; t.side = d.side(); t.frame = k.frame; t.quantity = "1 lot (" + s.lot() + ")"; t.perPoint = s.perPoint();
+        var t = new PaperTrade(); t.id = String.format("C%05d", state.next++); t.commodity = s.id(); t.name = s.name(); t.contractKey = l.contract.key(); t.contract = l.contract.symbol(); t.strategy = CrossStrategy.name(k.strategy); t.version = CrossStrategy.version(k.strategy); t.signalKey = key; t.side = d.side(); t.frame = k.frame; t.quantity = "1 lot (" + s.lot() + ")"; t.perPoint = s.perPoint();
         t.signalAt = d.at().plusSeconds(60L * k.frame); t.openedAt = now; t.checkedTo = now; t.signalPrice = d.price(); t.entry = entry; t.initialStop = t.stop = d.stop(); t.target = target; t.risk = d.side() * (entry - d.stop()); t.riskInr = Risk.loss(s, k, d.side(), entry, d.stop()); t.plannedCosts = Risk.directionalCosts(s, k, d.side(), entry, target); t.last = t.best = entry;
         t.checks = List.copyOf(all); t.fibonacci = d.fib() == null ? Map.of() : d.fib().levels(); t.inventory = all.stream().filter(c -> c.name().equals("Inventory report")).findFirst().map(Check::text).orElse(""); t.buildup = l.buildup == null ? "" : l.buildup.kind();
-        t.why = all.stream().filter(c -> List.of("50 EMA cross", "Retest", "Candle", "Fibonacci", "Momentum", "Volume").contains(c.name())).map(c -> c.name() + ": " + c.text()).reduce((a, b) -> a + ". " + b).orElse("");
+        t.why = all.stream().filter(c -> List.of("50 EMA cross", "Confirmation", "Retest", "Candle", "Fibonacci", "Momentum", "Volume").contains(c.name())).map(c -> c.name() + ": " + c.text()).reduce((a, b) -> a + ". " + b).orElse("");
         state.trades.add(t); while (state.trades.size() > KEEP && !state.trades.get(0).open()) state.trades.remove(0); state.refusals.stream().filter(r -> key.equals(r.key)).forEach(r -> r.tradedLater = true); dirty = true;
         tell("Commodity trade", "INFO", d.word() + " " + s.name() + " on paper at " + entry, "Stop " + t.stop + ", target " + t.target + ". Risk " + Risk.inr(t.riskInr) + " for one lot, 1 to " + (long) k.targetR + ".", s.name(), t.id + "-open", now, true);
     }
@@ -245,13 +245,13 @@ public class CommodityDesk {
 
     public synchronized Map<String, Object> view() {
         var now = clock.instant(); var today = now.atZone(MarketHours.IST).toLocalDate(); var m = new LinkedHashMap<String, Object>(); var h = hours; var w = MarketHours.global(today, k);
-        m.put("now", now); m.put("enabled", k.enabled); m.put("on", state.on); m.put("paper", k.paper()); m.put("problem", problem); m.put("frame", k.frame); m.put("version", EmaFibStrategy.VERSION);
+        m.put("now", now); m.put("enabled", k.enabled); m.put("on", state.on); m.put("paper", k.paper()); m.put("problem", problem); m.put("frame", k.frame); m.put("version", CrossStrategy.version(k.strategy));
         m.put("open", h != null && h.trading(now)); m.put("opens", h == null ? null : h.open()); m.put("closes", h == null ? null : h.close()); m.put("hoursNote", h == null ? "Not known yet" : h.note()); m.put("hoursConfirmed", h != null && h.confirmed());
         m.put("global", mapOf("from", w.from(), "to", w.to(), "in", w.in(now), "text", w.text()));
         m.put("inventory", List.of(inventory.state("gas", now), inventory.state("oil", now)));
         double net = 0; int n = 0; for (var t : state.trades) { if (!t.open() && t.closedAt.atZone(MarketHours.IST).toLocalDate().equals(today)) net += t.netInr; if (t.openedAt.atZone(MarketHours.IST).toLocalDate().equals(today)) n++; }
         m.put("day", mapOf("net", net, "limit", k.dailyLoss, "left", Math.max(0, k.dailyLoss + Math.min(0, net)), "trades", n, "maxTrades", k.maxTradesPerDay));
-        m.put("rules", mapOf("riskEach", k.maxRisk, "targetR", k.targetR, "toEntryAt", k.breakEvenR, "trailFrom", k.trailFromR, "goal", k.hitRateGoal));
+        m.put("rules", mapOf("riskEach", k.maxRisk, "targetR", k.targetR, "toEntryAt", k.breakEvenR, "trailFrom", k.trailFromR, "goal", k.hitRateGoal, "strategy", CrossStrategy.name(k.strategy), "buyOnly", CrossStrategy.cross(k.strategy)));
         var cards = new ArrayList<Map<String, Object>>();
         for (var s : CommoditySpec.ALL) {
             var l = live.get(s.id()); var q = l.quote; var c = new LinkedHashMap<String, Object>(); Double price = q != null ? (Double) q.last() : l.series == null ? null : (Double) l.series.c[l.last];

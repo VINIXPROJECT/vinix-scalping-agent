@@ -14,6 +14,11 @@ public class CommodityConfig {
     public String mode = "paper";
     public int frame = 5;                      // minutes per candle: 5 or 15
 
+    /* which rules: "ema-cross" (buy only, see CrossStrategy) or "ema-fib" (the older ones) */
+    public String strategy = CrossStrategy.ID;
+    public int crossWait = 12;                 // candles after the cross in which the confirmation must come
+    public double crossMinStopAtr = 0.3;       // the stop is the crossing price; closer than this is no real stop
+
     /* 50 EMA signal */
     public int ema = 50, confirmBars = 4, sideBars = 6, retestMaxBars = 48;
     public boolean longRetest = false, shortRetest = true;
@@ -53,6 +58,7 @@ public class CommodityConfig {
     public CommodityConfig(Environment env) {
         var r = new Reader(env);
         enabled = r.yes("enabled", enabled); telegram = r.yes("telegram", telegram); mode = r.text("mode", mode).toLowerCase(Locale.ROOT); frame = r.whole("candle-minutes", frame) == 15 ? 15 : 5;
+        strategy = r.text("strategy", strategy).toLowerCase(Locale.ROOT); crossWait = Math.max(1, r.whole("cross.max-candles", crossWait)); crossMinStopAtr = Math.max(0.1, r.num("cross.min-stop-atr", crossMinStopAtr));
         ema = Math.max(5, r.whole("ema.period", ema)); confirmBars = r.whole("ema.confirm-candles", confirmBars); sideBars = r.whole("ema.side-candles", sideBars); retestMaxBars = r.whole("ema.retest-max-candles", retestMaxBars);
         longRetest = r.yes("ema.long-needs-retest", longRetest); shortRetest = r.yes("ema.short-needs-retest", shortRetest); awayAtr = r.num("ema.away-atr", awayAtr); retestAtr = r.num("ema.retest-atr", retestAtr); maxStretchAtr = r.num("ema.max-stretch-atr", maxStretchAtr);
         minBody = r.num("confirm.min-body", minBody); minCloseAt = r.num("confirm.min-close", minCloseAt); minRsi = r.num("confirm.min-rsi", minRsi); minVolume = r.num("confirm.min-volume", minVolume); minLots = r.num("confirm.min-lots", minLots);

@@ -4,11 +4,11 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * The only commodity strategy: 50 EMA cross (and, for a sell, the retest), checked against Fibonacci levels, the candle, momentum and volume.
+ * The first commodity strategy, kept for comparison (commodity.strategy: ema-fib): 50 EMA cross (and, for a sell, the retest), checked against Fibonacci levels, the candle, momentum and volume.
  * It reads finished candles only and knows nothing about orders, money or paper trading, so the live desk, the history test and a later real-money phase all use the same rules.
  */
 public final class EmaFibStrategy {
-    public static final String NAME = "50 EMA with Fibonacci", VERSION = "commodity-v2";
+    public static final String ID = "ema-fib", NAME = "50 EMA with Fibonacci", VERSION = "commodity-v2";
     public enum State { NONE, WAIT, REFUSED, READY }
 
     /** crossAt names the signal: one cross can give one trade only. */
