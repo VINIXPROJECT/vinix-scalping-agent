@@ -46,14 +46,15 @@ public final class Zones {
                 if ((buy ? far > hi : far < lo) && move >= IMPULSE * range) born = k;
             }
             if (born < 0) continue;
-            boolean touched = false, broken = false;
+            boolean touched = false, broken = false, inside = false; int visits = 0;
             for (int k = born + 1; k < n; k++) {
                 var x = bars.get(k);
-                if (buy ? x.low() <= c.high() : x.high() >= c.low()) touched = true;
+                boolean hit=x.low()<=c.high()&&x.high()>=c.low();
+                if(hit&&!inside)visits++; inside=hit; if(hit)touched=true;
                 if (buy ? x.close() < c.low() : x.close() > c.high()) broken = true;
             }
             double width = (c.high() - c.low()) / atr;
-            if (broken || width >= MAX_WIDTH) continue;
+            if (broken || width >= MAX_WIDTH || visits>=4 || n-1-born>=60) continue;
             double impulse = (buy ? far - c.low() : c.high() - far) / range;
             var notes = new ArrayList<String>(); int q = 100, age = n - 1 - born;
             if (width < 0.5) { q -= 10; notes.add("thin"); } else if (width >= 1.5) { q -= 10; notes.add("wide"); }
@@ -61,7 +62,7 @@ public final class Zones {
             if (impulse >= 8) { q -= 35; notes.add("came from an extreme move"); } else if (impulse >= 5) { q -= 20; notes.add("came from a very sharp move"); }
             if (vwap != null && price > 0 && (buy ? price <= vwap : price >= vwap)) { q -= 15; notes.add("against the average price"); }
             if (minuteOfDay >= LATE) { q -= 15; notes.add("late in the day"); }
-            if (touched) { q -= 5; notes.add("already tested"); }
+            if (touched) { q -= 5*visits; notes.add("tested "+visits+" times"); }
             var z = new Zone(buy, c.low(), c.high(), age, impulse, touched, width, Math.max(0, q), List.copyOf(notes));
             if (!z.valid(price)) continue;
             all.add(z);

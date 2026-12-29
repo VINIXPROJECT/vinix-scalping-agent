@@ -1,0 +1,22 @@
+package com.marketai.commodity;
+
+import java.time.Instant;
+import java.util.*;
+
+/** One paper trade with everything needed to explain it later. Saved as it is. */
+public final class PaperTrade {
+    public static final class StopMove { public Instant at; public double from, to; public String why; public StopMove() { } StopMove(Instant at, double from, double to, String why) { this.at = at; this.from = from; this.to = to; this.why = why; } }
+
+    public String id, commodity, name, contractKey, contract, strategy, version, status = "OPEN", signalKey;
+    public int side, lots = 1, frame; public String quantity; public double perPoint;
+    public Instant signalAt, openedAt, closedAt, checkedTo;
+    public double signalPrice, entry, initialStop, stop, target, risk, riskInr, plannedCosts, last, best;
+    public boolean estimatedExit; public Double netR; public double mfeR, maeR;
+    public boolean stopAtEntry; public List<StopMove> stops = new ArrayList<>();
+    public Double exit, grossInr, costsInr, netInr, r; public String exitReason;
+    public List<Check> checks = List.of(); public String why, inventory, buildup; public Map<String, Double> fibonacci = Map.of();
+
+    public boolean open() { return "OPEN".equals(status); }
+    /** Rupees at this price, before costs. */
+    public double gross(double price) { return side * (price - entry) * perPoint * lots; }
+}

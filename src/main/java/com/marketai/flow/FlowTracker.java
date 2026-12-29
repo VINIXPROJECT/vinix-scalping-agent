@@ -25,7 +25,7 @@ public class FlowTracker {
         public boolean usable() { return buyPct != null && samples >= MIN_SAMPLES; }
     }
 
-    static final int MIN_SAMPLES = 20, GAP_SECONDS = 60, STEP_SECONDS = 10, STEPS = 60;
+    static final int MIN_SAMPLES = 20, GAP_SECONDS = 60, STEP_SECONDS = 1, STEPS = 920;
 
     private static final class State {
         LocalDate day; long volume; double ltp, bid, ask, buy, sell, unknown; int dir, samples; Instant at, since;
@@ -41,6 +41,8 @@ public class FlowTracker {
         var day = Candles.day(t.receivedTime());
         var s = all.computeIfAbsent(t.instrumentKey(), k -> new State());
         synchronized (s) {
+            if (s.at != null && t.receivedTime().isBefore(s.at)) return;
+            if (s.at != null && s.at.plusSeconds(GAP_SECONDS).isBefore(t.receivedTime())) s.steps.clear();
             double ltp = t.ltp().doubleValue(), bid = t.bid() == null ? 0 : t.bid().doubleValue(), ask = t.ask() == null ? 0 : t.ask().doubleValue();
             if (!day.equals(s.day)) { reset(s, day); s.volume = t.volume(); }
             else {
@@ -48,6 +50,7 @@ public class FlowTracker {
                 if (added < 0) return; // an older update that arrived late
                 if (added > 0) {
                     boolean gap = s.at != null && s.at.plusSeconds(GAP_SECONDS).isBefore(t.receivedTime());
+                    if (gap) s.steps.clear();
                     int dir = gap ? 0 : side(ltp, s.bid, s.ask, s.ltp, s.dir);
                     if (dir > 0) s.buy += added; else if (dir < 0) s.sell += added; else s.unknown += added;
                     if (dir != 0) { s.dir = dir; s.samples++; if (s.since == null) s.since = t.receivedTime(); }
@@ -97,11 +100,15 @@ public class FlowTracker {
 
     /** Buyers minus sellers over the last minutes as a share of the known volume (-1 to 1), or null without enough of it. */
     public Double recent(String key, int minutes, Instant now) {
-        var s = key == null ? null : all.get(key);
-        if (s == null) return null;
+        return recentSeconds(key, minutes * 60, now);
+    }
+
+    public Double recentSeconds(String key, int seconds, Instant now) {
+        if (seconds < 1 || seconds > 900 || !fresh(key, now, 10)) return null;
+        var s = all.get(key);
         synchronized (s) {
             if (!Candles.day(now).equals(s.day)) return null;
-            double[] ref = null; for (var x : s.steps) { double age = now.getEpochSecond() - x[0]; if (age <= minutes * 60L + STEP_SECONDS && age >= minutes * 30L) { ref = x; break; } }
+            double[] ref = null; for (var x : s.steps) { double age = now.getEpochSecond() - x[0]; if (age <= seconds + 5L && age >= seconds) { ref = x; break; } }
             if (ref == null) return null;
             double b = s.buy - ref[1], q = s.sell - ref[2];
             return b + q > 0 ? (b - q) / (b + q) : null;

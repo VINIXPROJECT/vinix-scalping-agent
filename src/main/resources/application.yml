@@ -181,7 +181,8 @@ audit:
   pledge-warn-pct: 25
   pledge-block-pct: 50
   max-cost-share: 0.35            # BLOCK if costs+slippage+spread exceed 35% of the target gain
-  min-net-rr: 1.2                 # BLOCK if net reward:risk after costs is below 1.2
+  min-net-rr: 1.2                 # BLOCK if net reward:risk after costs is below 1.2 (every real order)
+  paper-min-net-rr: 0.8           # the scalpers may trade on paper down to this; such trades never count as proof for real money
   move-ratio-block: 5.0           # BLOCK if the target needs > 5x the normal 5-minute range
   time-stop-minutes: 30
   square-off-minute: 915          # 15:15 IST, minutes after midnight (the same as strategy.square-off-minute)
@@ -197,7 +198,7 @@ audit:
 # orb = opening-range breakout, buy one option (default); debit-spread / credit-spread = same signal as a spread idea (advice only);
 # momentum = the old premium EMA/RSI rule. Live and history tests use the same breakout rule.
 strategy:
-  mode: orb
+  mode: scalp                     # used on the very first start; after every Upstox login the app also switches to scalp
   underlyings: "NSE_INDEX|Nifty 50,NSE_INDEX|Nifty Bank,BSE_INDEX|SENSEX"   # always watched; plus active stocks
   max-stock-underlyings: 7
   or-minutes: 15                  # opening range 09:15-09:30
@@ -273,3 +274,86 @@ invest:
 login-reminder:   # trading mornings: when Upstox is not logged in, open the login page on this PC and send a Telegram message (you still enter your own OTP or PIN)
   enabled: ${LOGIN_REMINDER:true}
   open-browser: ${LOGIN_REMINDER_OPEN_BROWSER:true}
+
+# Commodity module: PAPER ONLY. It has its own rules, money limits and trades and does not touch the stock trading above.
+commodity:
+  enabled: ${COMMODITY_ENABLED:true}
+  mode: paper                   # the only mode in this phase; any other word stops new trades (it does not switch real orders on)
+  telegram: ${COMMODITY_TELEGRAM:true}
+  candle-minutes: ${COMMODITY_CANDLE_MINUTES:5}   # 5 or 15
+  ema:
+    period: 50
+    confirm-candles: 4          # a signal must be complete within this many candles of the cross (or of the retest)
+    side-candles: 6             # before the cross, price was mostly on the other side for this many candles
+    long-needs-retest: false    # true = also a buy waits until price comes back to the line
+    short-needs-retest: true
+    retest-max-candles: 48      # a sell gives up when the retest takes longer
+    away-atr: 0.5               # price must first move this far from the line (1 = one normal candle)
+    retest-atr: 0.15            # and then come this close to it
+    max-stretch-atr: 1.5        # not when price is already further from the line than this
+  confirm:
+    min-body: 0.3               # part of the candle that is body
+    min-close: 0.6              # closes in the top 40% of the candle for a buy, the bottom 40% for a sell
+    min-rsi: 52                 # buy: 52 or more; sell: 48 or less
+    min-volume: 1.0             # times the average of the last 20 candles
+    min-lots: 5                 # the contract must trade at least this many lots per candle
+  fibonacci:
+    candles: 60                 # how far back the last clear move is looked for
+    min: 0.382                  # price gave back 38.2% to 78.6% of that move
+    max: 0.786
+    min-move-atr: 3
+    max-extension: 2.618        # the target must not lie beyond this level
+  stop:
+    structure-candles: 5        # behind the lowest low (buy) or highest high (sell) of these candles
+    buffer-atr: 0.15
+    min-atr: 0.8
+    max-atr: 3
+    target-r: 3                 # 1:3 (was 1:5 until 29 Dec 2026); values below 2 are not accepted
+    to-entry-at-r: 2            # stop to the entry price at 1:2 (was 1:3)
+    trail-from-r: 0             # 0 = hold for the target after that; for example 2.5 = trail from 1:2.5
+    trail-gap-r: 2              # then stay this many times the risk behind the best price
+  risk:
+    per-trade: ${COMMODITY_RISK:3000}            # INR, most that one lot may lose at the stop, costs included
+    daily-loss: ${COMMODITY_DAILY_LOSS:6000}     # INR, then no new trades until the next day
+    # per-trade-gold: 5000      # a different limit for one commodity: gold, natgas, zinc, crude
+    max-cost-share: 0.25        # costs may be at most this part of the risk
+    trades-per-day: 6
+    trades-per-commodity: 3
+    wait-after-loss-minutes: 30
+    win-rate-goal: 40           # percent; only a yardstick on the screen
+  costs:
+    brokerage: 20               # INR per order, or the percentage below when that is less
+    brokerage-pct: 0.05
+    ctt-pct: 0.01               # commodity transaction tax, sell side
+    exchange-pct: 0.0021
+    stamp-pct: 0.002            # buy side
+    sebi-pct: 0.0001
+    gst-pct: 18
+    slippage-ticks: 1
+    max-spread-pct: 0.15        # no trade when buyer and seller are further apart
+  day:
+    skip-open-minutes: 15
+    last-entry-before-close: 60
+    square-off-before-close: 15
+    roll-days: 5                # use the next month's contract when fewer days are left
+  inventory:
+    before-minutes: 30          # no new trades from 30 minutes before the report
+    after-minutes: 30           # until 30 minutes after it, and until the new numbers are confirmed
+    gas-dates: ""               # changes to the calendar: usual day=real date and time in New York, for example 2028-01-20=2028-01-19T12:00
+    oil-dates: ""
+  global:
+    window: auto                # auto = around the US stock market open (20:00 IST in winter, 19:00 in summer); or a fixed time like 19:30-21:00; or off
+    before-minutes: 15
+    after-minutes: 60
+    max-atr: 2.0                # in that window: no entry when candles are this many times their normal size
+    min-volume: 1.3
+    sudden-atr: 2.5
+    breakout-volume: 1.5
+  buildup:
+    candles: 6
+    price-atr: 0.75
+    oi-pct: 0.5
+    volume: 1.0
+    alert-minutes: 60           # the same alert at most once an hour
+  history-test:
+    days: 60

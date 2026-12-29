@@ -75,6 +75,7 @@ class LocalScalperTest {
         var s = LocalAgents.scalp(d, true);
         assertFalse(s.take()); assertEquals("LOW_ROOM", s.skipCode());
         assertTrue(s.stop() < 25000 && s.target() > 25000, "the left-out trade keeps its levels, so it can be followed");
+        var m = LocalStrategySelector.room(d, false, s.family(), s.stop()); assertNotNull(m); assertEquals(25010.0, m.level(), 1e-9); assertEquals("yesterday's high", m.levelName()); assertEquals(s.target() - 25000, m.reward(), 1e-9, "the same sums as the rule"); assertTrue(m.rr() < 1.3 && m.required() == 1.3);
     }
 
     @Test void aRetestOfABrokenLevel() {

@@ -92,6 +92,23 @@ class SuggestionBoardTest {
         var r = rows(List.of(), List.of(), l); assertEquals(2, r.size()); assertEquals(3, r.get(1).get("times")); assertEquals("WAIT", r.get(0).get("action")); assertNull(r.get(0).get("entry")); assertEquals(2, SuggestionBoard.performance(r).get(0).get("suggestions"), "one per line, not one per look"); assertEquals(4, SuggestionBoard.performance(r).get(0).get("looks")); assertEquals(2, SuggestionBoard.performance(r).get(0).get("waiting")); assertEquals(0, SuggestionBoard.performance(r).get(0).get("trades"));
     }
 
+    @Test void aGoodSetupThatWasStoppedSaysWhatStoppedIt() {
+        var x = new SkipTracker.Look(); x.at = T; x.symbol = "NIFTY"; x.decision = "REJECTED"; x.code = "EXTENDED: price is already 3.9x the normal range from its EMA21"; x.reason = "LOCAL breakout put: a level broke";
+        var r = rows(List.of(), List.of(), List.of(x)).get(0); assertEquals("Price is already 3.9x the normal range from its EMA21", r.get("rejectReason")); assertEquals("LOCAL breakout put: a level broke", r.get("entryReason"));
+        x.code = "net option reward/risk below 1.0"; assertEquals("Net option reward/risk below 1.0", rows(List.of(), List.of(), List.of(x)).get(0).get("rejectReason"));
+    }
+
+    @Test void anOptionThatWasAlreadySoldNoLongerMovesWithItsPrice() {
+        var s = trade(AiTrader.SCALP, true, null); s.liveBid = 492.9; s.livePnlInr = 276; var m = rows(List.of(s), List.of(), List.of()).get(0); assertEquals(276.0, m.get("unrealised")); assertEquals(492.9, m.get("current")); assertNull(m.get("exitReason"));
+        s.asTradedKnown = true; s.asTradedOutcome = "Premium stop"; s.asTradedExit = 437.7; s.asTradedPnlInr = -826; m = rows(List.of(s), List.of(), List.of()).get(0);
+        assertEquals("OPEN", m.get("status"), "the index is still followed"); assertEquals(-826.0, m.get("unrealised")); assertEquals(437.7, m.get("current")); assertTrue(String.valueOf(m.get("exitReason")).startsWith("Already sold: premium stop"));
+    }
+
+    @Test void aSkipShowsItsNumbers() {
+        var x = new SkipTracker.Look(); x.at = T; x.symbol = "SENSEX"; x.decision = "SKIP"; x.code = "LOW_ROOM"; x.family = ScalpFamily.PULLBACK; x.reason = "old words"; x.room = Room.of(true, 82000, 82100, 81950, "today's low", 50, 1.3, 1.8);
+        var r = rows(List.of(), List.of(), List.of(x)).get(0); assertEquals(x.room, r.get("room")); assertTrue(String.valueOf(r.get("rejectReason")).endsWith("put: not enough room: 50 points to gain against 100 at risk (0.50, needs 1.30)"), String.valueOf(r.get("rejectReason")));
+    }
+
     @Test void resultsPerStrategy() {
         var a = trade(AiTrader.SCALP, false, 500.0); var b = trade(AiTrader.SCALP, false, -300.0); b.closed = T.plusSeconds(900); var c = trade(AiTrader.SCALP, false, -100.0); c.closed = T.plusSeconds(1200); var d = trade(AiTrader.SCALP, false, null); var p = SuggestionBoard.performance(rows(List.of(a, b, c, d), List.of(), List.of())).get(0);
         assertEquals(4, p.get("trades")); assertEquals(3, p.get("finished"), "without a checked price a trade has no result"); assertEquals(1, p.get("won")); assertEquals(100.0, (double) p.get("net"), 1e-9); assertEquals(1.25, (double) p.get("profitFactor"), 1e-9); assertEquals(400.0, (double) p.get("drawdown"), 1e-9); assertTrue((double) p.get("gross") > 100.0); assertEquals(15.0, (double) p.get("minutes"), 1e-9);

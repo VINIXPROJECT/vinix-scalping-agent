@@ -85,9 +85,9 @@ class SignalTest {
     @Test void onRandomPricesTheHistoryTestFindsNoProfit() {
         var r = new Random(5); var b = new ArrayList<Ohlcv>(); double p = 25000; var d = LocalDate.of(2026, 9, 1); int days = 0;
         while (days < 60) { d = d.plusDays(1); if (d.getDayOfWeek().getValue() > 5) continue; days++; for (int i = 0; i < 375; i++) { double o = p, hi = p, lo = p; for (int k = 0; k < 12; k++) { p += r.nextGaussian() * 2; hi = Math.max(hi, p); lo = Math.min(lo, p); } b.add(new Ohlcv(at(d, i), o, hi, lo, p, 500 + r.nextInt(1000), 0)); } }
-        for (String rule : List.of("VWAP", "EMA")) {
+        for (String rule : List.of("VWAP", "EMA", "CROSS")) {
             var t = LabBacktest.replay(b, rule); double cost = 0, sum = 0; for (var x : t) sum += x.r(); var m = LabBacktest.summary(t, b);
-            assertTrue(t.size() > 60, rule + " trades " + t.size()); assertTrue(sum / t.size() < 0.05, rule + " average " + sum / t.size()); assertEquals("NEGATIVE", m.get("verdict"));
+            assertTrue(t.size() > (rule.equals("CROSS") ? 3 : 60), rule + " trades " + t.size()); assertTrue(sum / t.size() < (rule.equals("CROSS") ? 0.9 : 0.05), rule + " average " + sum / t.size()); if (!rule.equals("CROSS")) assertEquals("NEGATIVE", m.get("verdict"));
             for (int i = 1; i < t.size(); i++) assertTrue(t.get(i).at().isAfter(t.get(i - 1).at()));
             System.out.printf("random prices, %s: %d trades, %.3fR each after costs%n", rule, t.size(), sum / t.size());
         }

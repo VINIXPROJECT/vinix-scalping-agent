@@ -1,6 +1,6 @@
 package com.marketai.ai;
 
-import com.marketai.strategy.ScalpFamily;
+import com.marketai.strategy.*;
 
 import java.util.*;
 
@@ -72,7 +72,7 @@ public final class LocalStrategySelector {
         if (s * (spot - v.level()) < 0.05 * r) return no(F, put, put ? "FAILED_BREAKDOWN" : "FAILED_BREAKOUT", "price has fallen back to the broken level");
         double stop = Math.min(s * v.level() - 0.3 * r, s * spot - MIN_RISK * r) * s;
         int score = common(d, put) + 15 + (int) Math.min(10, v.beyond() * 10);
-        return finish(d, F, put, spot, r, stop, 1.8, score, "HIGH_VOLATILITY".equals(regime) ? 6 : 9, "a level broke and the close confirms it (" + v.why() + ")");
+        return finish(d, F, put, spot, r, stop, multiple(F), score, "HIGH_VOLATILITY".equals(regime) ? 6 : 9, "a level broke and the close confirms it (" + v.why() + ")");
     }
 
     static Setup pullback(Map<String, Object> d, boolean put, double spot, double r) {
@@ -84,7 +84,7 @@ public final class LocalStrategySelector {
         if (!Boolean.TRUE.equals(f.get("turned" + side)) || !candle(d, put, 0.4, 0.6))
             return wait(F, put, LocalAgents.n(f, put ? "lastLow" : "lastHigh") + s * 0.1 * r, 50, "price pulled back but has not turned yet");
         double stop = LocalAgents.n(f, "dipExtreme" + side) - s * 0.15 * r;
-        return finish(d, F, put, spot, r, stop, 1.8, common(d, put) + 20 + (int) Math.min(5, 3 * LocalAgents.n(f, "dip" + side)), 12, "price dipped to its averages in a trend and turned back");
+        return finish(d, F, put, spot, r, stop, multiple(F), common(d, put) + 20 + (int) Math.min(5, 3 * LocalAgents.n(f, "dip" + side)), 12, "price dipped to its averages in a trend and turned back");
     }
 
     static Setup retest(Map<String, Object> d, boolean put, double spot, double r) {
@@ -100,7 +100,7 @@ public final class LocalStrategySelector {
         if (touch > 0.4 || touch < -1.0) return no(F, put, "NO_CONFIRMATION", touch > 0 ? "price has not come back to the level yet" : "price went too far back through the level");
         if (!candle(d, put, 0.45, 0.65)) return wait(F, put, LocalAgents.n(f, put ? "lastLow" : "lastHigh") + s * 0.1 * r, 50, "price is testing a broken level; wait until it turns");
         double stop = Math.min(s * level - 0.5 * r, s * LocalAgents.n(f, put ? "high6" : "low6") - 0.15 * r) * s;
-        return finish(d, F, put, spot, r, stop, 1.7, common(d, put) + 20, 12, "a broken level was tested again and holds");
+        return finish(d, F, put, spot, r, stop, multiple(F), common(d, put) + 20, 12, "a broken level was tested again and holds");
     }
 
     static Setup range(Map<String, Object> d, boolean put, double spot, double r) {
@@ -109,7 +109,7 @@ public final class LocalStrategySelector {
         if (!(s * (far - near) >= 3 * r)) return no(F, put, "SIDEWAYS", "the range is too narrow to pay for the trade");
         if (edge > 1.2 || edge < 0) return no(F, put, "SIDEWAYS", edge < 0 ? "price left the range" : "price is in the middle of the range");
         if (!candle(d, put, 0.4, 0.6)) return no(F, put, "NO_CONFIRMATION", "price has not turned at the edge of the range");
-        return finish(d, F, put, spot, r, near - s * 0.3 * r, Double.POSITIVE_INFINITY, 40 + strength(d, put) + (int) Math.round(10 * (1.2 - edge)), 10, "price turned at the edge of a sideways range");
+        return finish(d, F, put, spot, r, near - s * 0.3 * r, multiple(F), 40 + strength(d, put) + (int) Math.round(10 * (1.2 - edge)), 10, "price turned at the edge of a sideways range");
     }
 
     /** RECLAIM (call after a failed fall) and REJECTION (put after a failed rise). */
@@ -121,7 +121,7 @@ public final class LocalStrategySelector {
         if (LocalAgents.n(d, put ? "greenCandlesInARow" : "redCandlesInARow") >= 3) return no(F, put, "NO_CONFIRMATION", "the market is still moving the other way");
         if (!candle(d, put, 0.5, 0.65)) return no(F, put, "NO_CONFIRMATION", "the turning candle is weak");
         double stop = LocalAgents.n(f, put ? "high6" : "low6") + (put ? 0.15 : -0.15) * r;
-        return finish(d, F, put, spot, r, stop, 1.6, 45 + strength(d, put) + (s * LocalAgents.n(d, "ema9SlopeRanges5bars") > 0 ? 8 : 0), 12, put ? "a failed rise was sold and price fell back" : "a failed fall was bought and price came back");
+        return finish(d, F, put, spot, r, stop, multiple(F), 45 + strength(d, put) + (s * LocalAgents.n(d, "ema9SlopeRanges5bars") > 0 ? 8 : 0), 12, put ? "a failed rise was sold and price fell back" : "a failed fall was bought and price came back");
     }
 
     // ------------------------------------------------------------------ shared pieces
@@ -155,9 +155,22 @@ public final class LocalStrategySelector {
         return best;
     }
 
+    /** How many times the risk each kind aims for when nothing is in the way. A range trade aims for the other edge instead. */
+    static double multiple(String family) { return ScalpFamily.RETEST.equals(family) ? 1.7 : ScalpFamily.RANGE.equals(family) ? Double.POSITIVE_INFINITY : ScalpAi.RECLAIM.equals(family) || ScalpAi.REJECTION.equals(family) ? 1.6 : 1.8; }
+    /** The same level and the same sums as in finish(), for a setup that was left out because of LOW_ROOM. Null when they are not known. */
+    public static Room room(Map<String, Object> d, boolean put, String family, double stop) {
+        double spot = LocalAgents.n(d, "price"), r = LocalAgents.n(d, "range1m"); if (!(spot > 0 && r > 0) || !Double.isFinite(stop)) return null;
+        double level = ScalpFamily.RANGE.equals(family) ? LocalAgents.n(d, put ? "recentLow20m" : "recentHigh20m") : nearest(d, put, spot, 0.02 * r);
+        return Room.of(put, spot, stop, level, levelName(d, put, level), Math.min(multiple(family) * Math.abs(spot - stop), (put ? -1 : 1) * (level - spot) - 0.15 * r), MIN_RR, multiple(family));
+    }
+    private static String levelName(Map<String, Object> d, boolean put, double level) {
+        String side = put ? "low" : "high"; if (level == LocalAgents.n(facts(d), put ? "dayLowBefore" : "dayHighBefore")) return "today's " + side; if (level == LocalAgents.n(d, put ? "prevLow" : "prevHigh")) return "yesterday's " + side;
+        return level == LocalAgents.n(d, put ? "openingRangeLow" : "openingRangeHigh") ? "the opening range " + side : "the " + side + " of the last 20 minutes";
+    }
+
     private static Setup finish(Map<String, Object> d, String family, boolean put, double spot, double r, double stop, double multiple, int score, int minutes, String why) {
         int s = put ? -1 : 1; double risk = s * (spot - stop);
-        if (Double.isNaN(risk)) return no(family, put, "NO_CONFIRMATION", "no stop level");
+        if (!Double.isFinite(risk) || risk <= 0) return no(family, put, "NO_CONFIRMATION", "no stop level");
         if (risk > MAX_RISK * r) return no(family, put, "EXTENDED", "the level that proves the trade wrong is too far away");
         risk = Math.max(risk, MIN_RISK * r); stop = spot - s * risk;
         boolean range = ScalpFamily.RANGE.equals(family);

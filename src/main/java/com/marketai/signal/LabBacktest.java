@@ -120,7 +120,8 @@ public class LabBacktest {
                 for (String rule : List.of(
                         SignalDesk.VWAP,
                         SignalDesk.EMA,
-                        "EMA_ONLY"
+                        "EMA_ONLY",
+                        SignalDesk.CROSS
                 )) {
 
                     var m = new LinkedHashMap<String, Object>();
@@ -132,16 +133,12 @@ public class LabBacktest {
                             ? bars
                             : spot;
 
-                    m.putAll(
-                            summary(
-                                    replay(source, rule, bars),
-                                    source
-                            )
-                    );
+                    var trades = replay(source, rule, bars);
+                    m.putAll(summary(trades, source));
 
                     m.put(
                             "contract",
-                            rule.equals("EMA_ONLY")
+                            withoutVwap(rule)
                                     ? "Spot index"
                                     : f
                     );
@@ -150,6 +147,15 @@ public class LabBacktest {
                     m.put("rolloverVerified", false);
 
                     rows.add(m);
+
+                    if (rule.equals(SignalDesk.CROSS)) { // each direction on its own as well
+                        for (boolean down : new boolean[]{false, true}) {
+                            var side = new LinkedHashMap<String, Object>(m);
+                            side.putAll(summary(trades.stream().filter(t -> t.put() == down).toList(), source));
+                            side.put("rule", down ? "CROSS_DOWN" : "CROSS_UP");
+                            rows.add(side);
+                        }
+                    }
                 }
             }
 
@@ -171,6 +177,9 @@ public class LabBacktest {
             running = false;
         }
     }
+
+    /** These rules look at the index only. */
+    private static boolean withoutVwap(String rule) { return rule.equals("EMA_ONLY") || rule.equals(SignalDesk.CROSS); }
 
     /**
      * Pure replay using one-minute candles.
@@ -200,6 +209,7 @@ public class LabBacktest {
         }
 
         var out = new ArrayList<Trade>();
+        var traded = new HashSet<String>();
 
         var days = new TreeMap<LocalDate, List<Integer>>();
 
@@ -290,7 +300,7 @@ public class LabBacktest {
                 )
                         : null;
 
-                if (!rule.equals("EMA_ONLY")
+                if (!withoutVwap(rule)
                         && (v == null
                         || v.choppy()
                         || v.side() == 0)) {
@@ -298,6 +308,9 @@ public class LabBacktest {
                 }
 
                 boolean put;
+                String cross = null;
+                double reward = SignalDesk.REWARD;
+                int hold = SignalDesk.MINUTES;
                 double risk;
 
                 var now = bars.get(i)
@@ -317,6 +330,18 @@ public class LabBacktest {
                             Math.abs(v.price() - v.stop())
                     );
 
+                } else if (rule.equals(SignalDesk.CROSS)) {
+                    /* the same rule as live; the option price, order flow and regime reading are not in past candles */
+                    double close = bars.get(i).close();
+                    var c = CrossRule.read(Candles.aggregate(bars.subList(Math.max(0, i - 2600), i + 1), 5, now), close, null, now);
+                    if (c == null || c.state() != CrossRule.State.READY || traded.contains(c.id())) {
+                        continue;
+                    }
+                    put = c.put();
+                    risk = Math.abs(close - c.stop());
+                    reward = CrossRule.REWARD;
+                    hold = CrossRule.MINUTES;
+                    cross = c.id();
                 } else {
 
                     var s = EmaCross.read(
@@ -349,7 +374,7 @@ public class LabBacktest {
                     }
 
                     if (c == null
-                            || (!rule.equals("EMA_ONLY")
+                            || (!withoutVwap(rule)
                             && (c.up() ? 1 : -1) != v.side())) {
 
                         continue;
@@ -359,7 +384,7 @@ public class LabBacktest {
                     risk = 1.6 * range;
                 }
 
-                if (risk > 2.8 * range) {
+                if (cross == null && risk > 2.8 * range) {
                     continue;
                 }
 
@@ -389,7 +414,7 @@ public class LabBacktest {
                  */
                 int horizon = Math.min(
                         end,
-                        i + SignalDesk.MINUTES
+                        i + hold
                 );
 
                 boolean complete = true;
@@ -417,7 +442,7 @@ public class LabBacktest {
                 double stop = in - s * risk;
 
                 double target =
-                        in + s * SignalDesk.REWARD * risk;
+                        in + s * reward * risk;
 
                 double exit = Double.NaN;
 
@@ -427,7 +452,7 @@ public class LabBacktest {
 
                 for (; j <= Math.min(
                         end,
-                        i + SignalDesk.MINUTES
+                        i + hold
                 ); j++) {
 
                     var b = bars.get(j);
@@ -479,6 +504,9 @@ public class LabBacktest {
                         )
                 );
 
+                if (cross != null) {
+                    traded.add(cross);
+                }
                 calls++;
                 free = j + 1;
             }

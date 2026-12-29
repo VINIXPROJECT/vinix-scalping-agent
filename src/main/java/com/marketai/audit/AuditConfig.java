@@ -16,7 +16,7 @@ public final class AuditConfig {
     public final double pledgeWarnPct, pledgeBlockPct;
     public final int fundamentalsMaxAgeDays;
     public final boolean requireFundamentals;
-    public final double warnCostShare, maxCostShare, warnNetRR, minNetRR, moveRatioWarn, moveRatioBlock;
+    public final double warnCostShare, maxCostShare, warnNetRR, minNetRR, paperMinNetRR, moveRatioWarn, moveRatioBlock;
     public final double levelsWarnShare;
     public final CostModel cost;
 
@@ -51,6 +51,7 @@ public final class AuditConfig {
         maxCostShare = d(p, "max-cost-share", 0.35);
         warnNetRR = d(p, "warn-net-rr", 1.5);
         minNetRR = d(p, "min-net-rr", 1.2);
+        paperMinNetRR = Math.min(minNetRR, d(p, "paper-min-net-rr", 0.8));
         moveRatioWarn = d(p, "move-ratio-warn", 2.5);
         moveRatioBlock = d(p, "move-ratio-block", 5.0);
         levelsWarnShare = d(p, "levels-warn-share", 0.75);

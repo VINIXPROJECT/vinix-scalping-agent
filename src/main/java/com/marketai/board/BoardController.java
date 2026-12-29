@@ -58,8 +58,9 @@ public class BoardController {
     @GetMapping("/signals") public Map<String, Object> signals() { var m = new LinkedHashMap<>(desk.view()); var test = backtest.status(); m.put("backtest", test);
         try {
             @SuppressWarnings("unchecked") var past = test.get("rows") instanceof List<?> l ? (List<Map<String, Object>>) l : List.<Map<String, Object>>of(); var closed = shadow.closedAll();
-            m.put("gate", Map.of("rules", List.of(LabGate.rule("VWAP scalp", SignalDesk.VWAP, com.marketai.ai.AiTrader.LAB_VWAP, SignalDesk.VWAP_VERSION, closed, past), LabGate.rule("EMA crossover", SignalDesk.EMA, com.marketai.ai.AiTrader.LAB_EMA, SignalDesk.EMA_VERSION, closed, past)), "paired", LabGate.paired(closed, com.marketai.ai.LocalAgents.VERSION)));
+            m.put("gate", Map.of("rules", List.of(LabGate.rule("VWAP scalp", SignalDesk.VWAP, com.marketai.ai.AiTrader.LAB_VWAP, SignalDesk.VWAP_VERSION, closed, past), LabGate.rule("EMA crossover", SignalDesk.EMA, com.marketai.ai.AiTrader.LAB_EMA, SignalDesk.EMA_VERSION, closed, past), LabGate.rule("Golden / Death Cross", SignalDesk.CROSS, com.marketai.ai.AiTrader.LAB_CROSS, SignalDesk.CROSS_VERSION, closed, past)), "paired", LabGate.paired(closed, com.marketai.ai.LocalAgents.VERSION)));
         } catch (RuntimeException e) { m.put("gate", null); }
+        try { m.put("crosses", CrossStats.view(shadow.closedAll())); } catch (RuntimeException e) { m.put("crosses", null); }
         m.put("learning", learning.status().get("strategies")); return m; }
     @PostMapping("/backtest") public Map<String, Object> run() { return backtest.start(); }
     @GetMapping("/notices") public Map<String, Object> notices() { return notices.view(300); }

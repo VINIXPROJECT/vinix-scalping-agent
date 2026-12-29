@@ -20,20 +20,20 @@ import java.util.*;
  */
 @Service
 public class NoticeWatch {
-    private final Notices notices; private final ShadowTracker shadow; private final PaperController paper; private final ExecutionLedger ledger; private final MarketTickService ticks; private final AiTrader ai; private final LocalLearning learning; private final AgentRunner runner;
+    private final Notices notices; private final ShadowTracker shadow; private final PaperController paper; private final ExecutionLedger ledger; private final MarketTickService ticks; private final AiTrader ai; private final LocalLearning learning; private final AgentRunner runner; private final SkipTracker skips; private Instant roomSeen = Instant.now();
     private final List<String> indices; private boolean primed; private Instant logSeen = Instant.now(); private String drawn = "";
     private final Map<String, String> state = new HashMap<>(); private final Map<String, Double> stops = new HashMap<>(); private final Set<String> stale = new HashSet<>(); private String model, candidate, drift;
 
-    public NoticeWatch(Notices notices, ShadowTracker shadow, PaperController paper, ExecutionLedger ledger, MarketTickService ticks, AiTrader ai, LocalLearning learning, AgentRunner runner,
+    public NoticeWatch(Notices notices, ShadowTracker shadow, PaperController paper, ExecutionLedger ledger, MarketTickService ticks, AiTrader ai, LocalLearning learning, AgentRunner runner, SkipTracker skips,
                        @Value("${strategy.underlyings:NSE_INDEX|Nifty 50,NSE_INDEX|Nifty Bank,BSE_INDEX|SENSEX}") String underlyings) {
-        this.notices = notices; this.shadow = shadow; this.paper = paper; this.ledger = ledger; this.ticks = ticks; this.ai = ai; this.learning = learning; this.runner = runner;
+        this.notices = notices; this.shadow = shadow; this.paper = paper; this.ledger = ledger; this.ticks = ticks; this.ai = ai; this.learning = learning; this.runner = runner; this.skips = skips;
         indices = Arrays.stream(underlyings.split(",")).map(String::trim).filter(k -> k.contains("_INDEX|")).toList();
     }
 
     @Scheduled(scheduler = "agents", initialDelay = 40_000, fixedDelay = 4_000)
     public void look() {
         var now = Instant.now(); boolean first = !primed;
-        for (Runnable r : List.<Runnable>of(() -> trades(now, first), () -> approvals(now, first), () -> orders(now, first), () -> decisions(now, first), () -> prices(now), () -> learning(now, first))) try { r.run(); } catch (RuntimeException ignored) { }
+        for (Runnable r : List.<Runnable>of(() -> trades(now, first), () -> approvals(now, first), () -> orders(now, first), () -> decisions(now, first), () -> rooms(now), () -> prices(now), () -> learning(now, first))) try { r.run(); } catch (RuntimeException ignored) { }
         primed = true;
     }
 
@@ -92,6 +92,14 @@ public class NoticeWatch {
         }
         logSeen = newest;
         if (runner.localHealth().get("warnings") instanceof List<?> w) for (var x : w) if (x instanceof Map<?, ?> m) { String id = m.get("symbol") + "|" + m.get("at"); if (state.put("w" + id, "1") == null && !first) notices.add("Market warning", "BAD", m.get("symbol") + ": unusual market", String.valueOf(m.get("why")), String.valueOf(m.get("symbol")), "odd|" + id, now); }
+    }
+
+    /** A trade that was left out because a level is in the way, with its numbers. The same index and side at most once in ten minutes. */
+    private void rooms(Instant now) {
+        for (var l : skips.since(Candles.day(now))) {
+            if (l.room == null || !l.at.isAfter(roomSeen)) continue; roomSeen = l.at;
+            notices.add("Skipped trade", "INFO", l.symbol + ": " + (l.room.put() ? "put" : "call") + " skipped", l.room.lines(), l.symbol, "room|" + l.symbol + "|" + l.room.put() + "|" + l.at.getEpochSecond() / 600, now);
+        }
     }
 
     private void prices(Instant now) {

@@ -33,6 +33,8 @@ public class AuditData {
     private final Map<String, Pack> cache = Collections.synchronizedMap(new LinkedHashMap<String, Pack>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Pack> e) { return size() > 200; }
     });
+    /** Its own thread, so a signal never waits behind the ordinary refreshes. */
+    private final java.util.concurrent.ExecutorService urgent = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "audit-data-urgent"); t.setDaemon(true); return t; });
     private final Set<String> pending = ConcurrentHashMap.newKeySet();
     private final Map<String, Instant> retry = new ConcurrentHashMap<>();
     private final Map<String, String> errors = new ConcurrentHashMap<>();
@@ -68,6 +70,23 @@ public class AuditData {
         return p;
     }
 
+    /**
+     * Makes sure today's candles of this contract are here and not old, waiting a few seconds at most. For the moment of a signal: a signal comes once,
+     * so "still loading, try again" would lose it. Never call it while holding a lock. False = still not there; the safety check then says no as before.
+     */
+    public boolean ready(String key, int maxAgeSeconds, long waitMillis) {
+        if (fresh(key, maxAgeSeconds)) return true;
+        if (retry.getOrDefault(key, Instant.EPOCH).isAfter(Instant.now())) return false; // the last try failed less than a minute ago
+        try { urgent.submit(() -> { if (!fresh(key, maxAgeSeconds)) load(key, false); }).get(waitMillis, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException | RejectedExecutionException e) { /* not in time: the answer below says so */ }
+        return fresh(key, maxAgeSeconds);
+    }
+    private boolean fresh(String key, int maxAgeSeconds) {
+        Pack p = cache.get(key); Instant now = Instant.now();
+        return p != null && Candles.day(p.history()).equals(Candles.day(now)) && !p.intraday().plusSeconds(maxAgeSeconds).isBefore(now);
+    }
+
     public Map<String, Object> status() {
         Instant now = Instant.now();
         return Map.of("cachedInstruments", cache.size(), "loading", pending.size(),
@@ -75,7 +94,9 @@ public class AuditData {
                 "recentErrors", Map.copyOf(errors));
     }
 
-    private void load(String key, boolean wantDaily) {
+    void store(String key, Pack p) { cache.put(key, p); }
+
+    void load(String key, boolean wantDaily) {
         try {
             if (!"VALID".equals(tokens.cachedValidation())) { errors.put(key, "Not authenticated"); return; }
             Pack old = cache.get(key);
@@ -140,5 +161,5 @@ public class AuditData {
         return out;
     }
 
-    @PreDestroy public void shutdown() { worker.shutdown(); }
+    @PreDestroy public void shutdown() { worker.shutdown(); urgent.shutdownNow(); }
 }

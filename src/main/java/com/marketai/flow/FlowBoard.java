@@ -67,6 +67,15 @@ public class FlowBoard {
     }
 
     /** Rebuild entry evidence from current futures data, not the dashboard snapshot. */
+    public Map<String,Double> deltaWindows(String key, Instant now) {
+        var out = new LinkedHashMap<String,Double>();
+        String future = nse.futures().get(key);
+        for (int seconds : new int[]{15,30,60,180,300,900}) {
+            Double value = tracker.recentSeconds(future, seconds, now);
+            if (value != null) out.put("delta"+seconds+"s", value);
+        }
+        return out;
+    }
     public record EntryFlow(FlowSigns.Flow flow, Double recentDelta, String problem) {}
     public EntryFlow entryFlow(String key, Instant now) {
         String f = nse.futures().get(key);

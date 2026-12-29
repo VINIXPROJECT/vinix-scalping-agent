@@ -2,7 +2,6 @@ package com.marketai.strategy;
 
 import com.marketai.ai.ScalpAi;
 
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -14,6 +13,23 @@ public final class ScalpEntryValidator {
     private ScalpEntryValidator() {}
 
     private static double num(Map<String, Object> d, String k) { return d.get(k) instanceof Number n ? n.doubleValue() : Double.NaN; }
+
+    private static boolean tight(double room, double risk) { return risk > 0 && room < 0.7 * risk; }
+    /**
+     * Points to the nearest level in the trade's way. earlier: the day's low or high as it was before the last candle. The low that a break has just made is the break itself, not a support
+     * that held. Without that reading the day's low or high of now is used.
+     */
+    private static double room(ScalpAi.Decision dec, ScalpIndicators.Snap snap, boolean earlier) {
+        var d = snap.data(); boolean put = dec.put(); double room = Double.POSITIVE_INFINITY, day = num(d, put ? "dayLow" : "dayHigh");
+        if (earlier && d.get("localFacts") instanceof Map<?, ?> f && f.get(put ? "dayLowBefore" : "dayHighBefore") instanceof Number n) day = n.doubleValue();
+        for (double level : new double[]{num(d, put ? "recentLow20m" : "recentHigh20m"), day, num(d, put ? "prevLow" : "prevHigh"), num(d, put ? "openingRangeLow" : "openingRangeHigh")}) {
+            double away = put ? snap.spot() - level : level - snap.spot();
+            if (away > 0.3 * snap.range1()) room = Math.min(room, away); // nearer than that the level is being tested right now, not in the way
+        }
+        return room;
+    }
+    /** Only the day's newest low or high is close: good enough on paper; a real order still keeps the older, stricter reading. */
+    public static boolean paperOnly(ScalpAi.Decision dec, ScalpIndicators.Snap snap) { return tight(room(dec, snap, false), Math.abs(snap.spot() - dec.stop())); }
 
     /** @param premiumChangePct how the chosen option's price moved over about 5 minutes, or null when unknown (then the trade is refused)
      *  @return null when the trade may go on, otherwise "CODE: reason" */
@@ -40,12 +56,8 @@ public final class ScalpEntryValidator {
         double least = ScalpFamily.rules(family).minPremiumPct();
         if (ScalpFamily.BREAKOUT.equals(family) ? premiumChangePct <= least : premiumChangePct < least)
             return String.format(Locale.ROOT, "PREMIUM_NOT_CONFIRMING: the option moved %+.1f%% in the last 5 minutes; this kind of trade (%s) needs %s%.0f%%", premiumChangePct, ScalpFamily.rules(family).label().toLowerCase(Locale.ROOT), ScalpFamily.BREAKOUT.equals(family) ? "more than " : "at least ", least);
-        double risk = Math.abs(snap.spot() - dec.stop()), room = Double.POSITIVE_INFINITY;
-        for (String k : put ? List.of("recentLow20m", "dayLow", "prevLow", "openingRangeLow") : List.of("recentHigh20m", "dayHigh", "prevHigh", "openingRangeHigh")) {
-            double away = put ? snap.spot() - num(d, k) : num(d, k) - snap.spot();
-            if (away > 0.3 * snap.range1()) room = Math.min(room, away); // nearer than that the level is being tested right now, not in the way
-        }
-        if (risk > 0 && room < 0.7 * risk) return String.format(Locale.ROOT, "LOW_ROOM: a strong level is only %.1fx the risk away", room / risk);
+        double risk = Math.abs(snap.spot() - dec.stop()), room = room(dec, snap, true);
+        if (tight(room, risk)) return String.format(Locale.ROOT, "LOW_ROOM: a strong level is only %.1fx the risk away", room / risk);
         return null;
     }
 }

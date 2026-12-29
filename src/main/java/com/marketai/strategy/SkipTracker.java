@@ -40,6 +40,8 @@ public class SkipTracker {
         public Instant simSeen;
         /** Local scalper: the setup that was left out, with its own stop, target and time, and the facts a model would have seen. simRiskInr = what its stop would have cost. */
         public String family, version; public Map<String, Double> facts; public int simMinutes; public double simRiskInr;
+        /** Only for LOW_ROOM: the numbers of the refusal. fullOutcome: what happened to the same trade with its normal target, as if the level had not been there: Target, Stop, Time or No prices. */
+        public Room room; public String fullOutcome; public double fullNetInr; public Instant fullSeen;
     }
 
     static final double SIM_STOP_ATR = 1.5, SIM_TARGET_ATR = 2.25;
@@ -89,11 +91,42 @@ public class SkipTracker {
         return true;
     }
 
+    /**
+     * Was the level really in the way? The same option trade, but aiming for the normal target behind the level. One step; true when it is decided. Pure.
+     */
+    static boolean full(Look l, double px, double bid, Instant now) {
+        if (l.room == null || l.room.fullTarget() == null || l.simKey == null || l.fullOutcome != null) return false;
+        if (l.fullSeen == null) l.fullSeen = l.at;
+        if (px <= 0 || bid <= 0) { if (now.isAfter(l.fullSeen.plusSeconds(SIM_GAP_SECONDS))) { l.fullOutcome = "No prices"; return true; } return false; }
+        if (now.isAfter(l.fullSeen.plusSeconds(SIM_GAP_SECONDS))) { l.fullOutcome = "No prices"; return true; } // a gap: the stop or the target may have been passed unseen
+        l.fullSeen = now; boolean up = !l.room.put(); double stop = l.room.stop(), target = l.room.fullTarget();
+        String out = (up ? px <= stop : px >= stop) ? "Stop" : (up ? px >= target : px <= target) ? "Target" : !now.isBefore(l.at.plusSeconds(60L * (l.simMinutes > 0 ? l.simMinutes : SIM_MINUTES))) ? "Time" : null;
+        if (out == null) return false;
+        l.fullOutcome = out; l.fullNetInr = (bid - l.simAsk) * l.simQty - com.marketai.audit.CostModel.forKey(l.simKey).roundTrip(l.simAsk, bid, l.simQty); return true;
+    }
+
+    /** Below this many finished cases the figures are shown, but nothing should be concluded from them. */
+    static final int ROOM_NEEDED = 30;
+    /** The LOW_ROOM refusals and what became of them, per index and per reward-to-risk. The same refusal within ten minutes is one case: the first one. */
+    static Map<String, Object> roomView(List<Look> items) {
+        var first = new ArrayList<Look>(); var last = new HashMap<String, Instant>();
+        for (Look l : items) { if (l.room == null) continue; String k = l.symbol + l.room.put(); var was = last.put(k, l.at); if (was == null || was.plusSeconds(600).isBefore(l.at)) first.add(l); }
+        var out = new LinkedHashMap<String, Object>(); var rows = new ArrayList<Map<String, Object>>(); rows.add(roomRow("All", first));
+        for (String s : new TreeSet<>(first.stream().map(l -> l.symbol).toList())) rows.add(roomRow(s, first.stream().filter(l -> s.equals(l.symbol)).toList()));
+        var bands = new ArrayList<Map<String, Object>>(); bands.add(roomRow("Below 0.50", first.stream().filter(l -> l.room.rr() < 0.5).toList())); bands.add(roomRow("0.50 to 1.00", first.stream().filter(l -> l.room.rr() >= 0.5 && l.room.rr() < 1).toList())); bands.add(roomRow("1.00 to 1.30", first.stream().filter(l -> l.room.rr() >= 1).toList()));
+        out.put("rows", rows); out.put("bands", bands); out.put("needed", ROOM_NEEDED); out.put("early", (Integer) rows.get(0).get("finished") < ROOM_NEEDED); return out;
+    }
+    private static Map<String, Object> roomRow(String name, List<Look> l) {
+        int target = 0, stop = 0, time = 0, won = 0; double net = 0, rr = 0;
+        for (Look x : l) { rr += x.room.rr(); switch (String.valueOf(x.fullOutcome)) { case "Target" -> target++; case "Stop" -> stop++; case "Time" -> time++; default -> { continue; } } net += x.fullNetInr; if (x.fullNetInr > 0) won++; }
+        int n = target + stop + time; var m = new LinkedHashMap<String, Object>(); m.put("name", name); m.put("cases", l.size()); m.put("averageRr", l.isEmpty() ? null : rr / l.size()); m.put("finished", n); m.put("target", target); m.put("stop", stop); m.put("time", time); m.put("won", won); m.put("netInr", n == 0 ? null : net); return m;
+    }
+
     public record Snapshot(List<Look> items) {}
 
     /** A 20-minute move of at least this many normal 1-minute ranges counts as "the index really moved". */
     static final double MOVE_ATR = 1.5;
-    static final String KEY = "scalp-looks-v1";
+    static final String KEY = "scalp-looks-v1"; static final int KEEP = 600, KEEP_ROOM = 400;
 
     private final MarketTickService ticks;
     private final Journal journal;
@@ -113,7 +146,9 @@ public class SkipTracker {
     public synchronized void record(Look l) {
         if (l == null || l.at == null) return;
         items.add(l);
-        while (items.size() > 600) items.remove(0);
+        // the refusals with their numbers are rare and needed for weeks, the many waits are not: they make room first
+        while (items.stream().filter(x -> x.room == null).count() > KEEP) for (int i = 0; i < items.size(); i++) if (items.get(i).room == null) { items.remove(i); break; }
+        while (items.stream().filter(x -> x.room != null).count() > KEEP_ROOM) for (int i = 0; i < items.size(); i++) if (items.get(i).room != null) { items.remove(i); break; }
         save();
     }
 
@@ -127,6 +162,10 @@ public class SkipTracker {
             if (l.simKey != null && l.verdict == null) {
                 var u = ticks.fresh(l.underlyingKey); var o = ticks.fresh(l.simKey);
                 if (step(l, u == null ? 0 : u.ltp().doubleValue(), o == null ? 0 : o.bid().doubleValue(), now)) changed = true;
+            }
+            if (l.room != null && l.simKey != null && l.fullOutcome == null) {
+                var u = ticks.fresh(l.underlyingKey); var o = ticks.fresh(l.simKey);
+                if (full(l, u == null ? 0 : u.ltp().doubleValue(), o == null ? 0 : o.bid().doubleValue(), now)) changed = true;
             }
             if (l.move20 != null) continue;
             long mins = java.time.Duration.between(l.at, now).toMinutes();
@@ -183,7 +222,7 @@ public class SkipTracker {
         out.put("skipsMeasured", skipMeasured);
         out.put("skipsIndexUp", up); out.put("skipsIndexDown", down); out.put("skipsFlat", flat);
         out.put("moveThresholdAtr", MOVE_ATR);
-        out.put("byCode", codes);
+        out.put("byCode", codes); out.put("room", roomView(items));
         var verdicts = new TreeMap<String, Integer>(); double saved = 0, missed = 0;
         for (Look l : items) {
             if (l.verdict == null || !"SKIP".equals(l.decision)) continue;

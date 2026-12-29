@@ -7,7 +7,7 @@ What it writes into the model folder:
   history.json            one line per candidate, oldest first
 
 The normal scalper: python scripts/train_local.py
-A test rule:        python scripts/train_local.py --strategy vwap   (or ema)
+A test rule:        python scripts/train_local.py --strategy vwap   (or ema, cross)
 Each rule needs its own 200 checked trades on 20 days; trades of different rules are never mixed.
 """
 import argparse
@@ -224,7 +224,7 @@ def main():
     p.add_argument('--interval', type=int, default=300)
     p.add_argument('--schema', choices=['v1', 'v2'], default='v1', help=f'v2 = also the extra facts, from {MIN_TRADES_V2} trades')
     p.add_argument('--use-skipped', action='store_true', help='also train (never test) on left-out setups, at half weight')
-    p.add_argument('--strategy', choices=['scalper', 'vwap', 'ema'], default='scalper', help='vwap or ema = train that test rule on its own trades, in its own folder')
+    p.add_argument('--strategy', choices=['scalper', 'vwap', 'ema', 'cross'], default='scalper', help='vwap, ema or cross = train that test rule on its own trades, in its own folder')
     a = p.parse_args()
     if a.interval <= 0:
         p.error('--interval must be greater than zero')

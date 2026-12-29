@@ -36,6 +36,7 @@ public final class SuggestionBoard {
         if (s.startsWith(AiTrader.SCALP)) return new Source("Scalper", "Normal scalper", false, "1 min");
         if (s.equals(AiTrader.FLOW_SCALP)) return new Source("Order-flow scalper", "Order-flow scalper", true, "1 min");
         if (s.equals(AiTrader.LAB_VWAP)) return new Source("VWAP agent", "VWAP scalp", true, "1 min");
+        if (s.equals(AiTrader.LAB_CROSS)) return new Source("EMA agent", "Golden / Death Cross", true, "5 min");
         if (s.equals(AiTrader.LAB_EMA)) return new Source("EMA agent", "EMA crossover", true, "5 min");
         if (s.equals(AiTrader.COMPARE)) return new Source("Claude", "Claude comparison", true, "1 min");
         if (s.startsWith("AI idea")) return new Source("Ideas agent", "Stock ideas", false, null);
@@ -46,7 +47,7 @@ public final class SuggestionBoard {
     static Map<String, Object> blank(String id, Instant at, String symbol) {
         var m = new LinkedHashMap<String, Object>(); m.put("id", id); m.put("at", at == null ? null : at.toString()); m.put("symbol", symbol);
         for (String k : List.of("kind", "status", "mode", "agent", "strategy", "version", "timeframe", "regime", "day", "time", "paperHours", "bias", "action", "option", "strike", "expiry", "entry", "current", "quantity", "lots", "recommended", "simBought", "simSold", "simOpen", "bought", "sold", "open", "required", "available", "availableNow", "plannedEntry", "stop", "target",
-                "indexEntry", "indexStop", "indexTarget", "risk", "reward", "rr", "netRisk", "netReward", "netRr", "rrProblem", "costs", "costsStop", "spreadCost", "slippage", "unrealised", "realised", "gross", "simResult", "resultFrom", "result", "overBudget", "paperLimit", "score", "mlProbability", "entryReason", "rejectReason", "exitReason", "ended", "riskEngine", "riskReason", "order", "closed", "minutes", "family", "times")) m.put(k, null);
+                "indexEntry", "indexStop", "indexTarget", "risk", "reward", "rr", "netRisk", "netReward", "netRr", "rrProblem", "costs", "costsStop", "spreadCost", "slippage", "unrealised", "realised", "gross", "simResult", "resultFrom", "result", "overBudget", "paperLimit", "score", "mlProbability", "entryReason", "rejectReason", "exitReason", "ended", "riskEngine", "riskReason", "order", "closed", "minutes", "family", "times", "room")) m.put(k, null);
         return m;
     }
     private static Double pos(double v) { return Double.isFinite(v) && v > 0 ? (Double) v : null; }
@@ -99,7 +100,7 @@ public final class SuggestionBoard {
         m.put("available", x.capitalAtEntry); m.put("availableNow", s.available()); m.put("indexEntry", pos(x.underlyingEntry)); m.put("indexStop", pos(x.underlyingStop)); m.put("indexTarget", pos(x.underlyingTarget));
         m.put("score", x.ruleScore); m.put("mlProbability", x.mlProbability); m.put("entryReason", x.why != null ? x.why : t != null ? t.reason : null);
         m.put("mode", live ? "LIVE" : intent != null ? intent : src.test() || over ? "SHADOW" : "PAPER"); m.put("overBudget", over); m.put("paperLimit", x.paperLimit);
-        if (x.paperLimit) m.put("riskNote", "One lot was above your real limits but inside the limits for paper trades. The full result counts here; it could not have been a real trade.");
+        if (x.paperLimit) m.put("riskNote", x.riskReason != null && (x.riskReason.startsWith("After charges") || x.riskReason.startsWith("A real order still")) ? x.riskReason + ". The full result counts here." : "One lot was above your real limits but inside the limits for paper trades. The full result counts here; it could not have been a real trade.");
         if (over) m.put("riskNote", "One lot was above the risk limit. This is an experiment: its result is counted at " + Math.round(scale * 100) + "% of a lot and is kept out of the normal results.");
         if (x.riskStatus == null && over) risk(m, ShadowTracker.RISK_SHADOW_ONLY, "One lot was above the risk limit"); else risk(m, x.riskStatus, x.riskReason);
         // the paper side: a pretended purchase and, only when its end was seen, a pretended sale
@@ -112,7 +113,8 @@ public final class SuggestionBoard {
             return m;
         }
         m.put("kind", "PAPER"); m.put("status", open ? "OPEN" : unseen ? "NO_RESULT" : "CLOSED"); m.put("order", "No order: simulated"); m.put("resultFrom", "Simulated, charges estimated");
-        if (open && !spread && x.liveBid > 0) { m.put("current", x.liveBid); m.put("unrealised", x.livePnlInr); }
+        if (open && !spread && x.liveBid > 0) { m.put("current", x.asTradedKnown ? x.asTradedExit : x.liveBid); m.put("unrealised", x.asTradedKnown ? x.asTradedPnlInr : x.livePnlInr); }
+        if (open && x.asTradedKnown) m.put("exitReason", "Already sold: " + String.valueOf(x.asTradedOutcome).toLowerCase(Locale.ROOT) + ". This result is final; only the index is still followed"); // the option has left at its own stop or target: its price now is no longer this trade's result
         if (!open) {
             m.put("closed", x.closed == null ? null : x.closed.toString()); if (x.closed != null && x.created != null) m.put("minutes", Duration.between(x.created, x.closed).toSeconds() / 60.0);
             m.put("realised", net); m.put("result", result(net, m.get("risk"), scale)); if (exit > 0 && !spread) m.put("current", exit);
@@ -169,7 +171,7 @@ public final class SuggestionBoard {
 
     static Map<String, Object> idea(SignalDesk.Outcome o) {
         var i = o.idea(); var m = blank(o.id(), o.at(), o.symbol()); boolean vwap = SignalDesk.VWAP.equals(i.kind()), no = riskSaidNo(o.notTaken()); m.put("times", o.times());
-        m.put("agent", vwap ? "VWAP agent" : "EMA agent"); m.put("strategy", vwap ? "VWAP scalp" : "EMA crossover"); m.put("version", i.version()); m.put("timeframe", vwap ? "1 min" : "5 min"); m.put("bias", i.put() ? "DOWN" : "UP"); m.put("action", "SKIP"); m.put("kind", "SUGGESTION"); m.put("status", "SKIPPED"); m.put("mode", "SHADOW");
+        m.put("agent", vwap ? "VWAP agent" : "EMA agent"); m.put("strategy", vwap ? "VWAP scalp" : SignalDesk.CROSS.equals(i.kind()) ? "Golden / Death Cross" : "EMA crossover"); m.put("version", i.version()); m.put("timeframe", vwap ? "1 min" : "5 min"); m.put("bias", i.put() ? "DOWN" : "UP"); m.put("action", "SKIP"); m.put("kind", "SUGGESTION"); m.put("status", "SKIPPED"); m.put("mode", "SHADOW");
         m.put("score", i.score() > 0 ? (Double) (double) i.score() : null); m.put("indexStop", Double.isNaN(i.stop()) ? null : i.stop()); m.put("indexTarget", Double.isNaN(i.target()) ? null : i.target()); m.put("entryReason", i.why() + (i.reasons().isEmpty() ? "" : " (" + String.join("; ", i.reasons()) + ")")); m.put("rejectReason", words(o.notTaken())); m.put("order", "Not sent");
         risk(m, no ? ShadowTracker.RISK_REJECTED : ShadowTracker.RISK_NOT_EVALUATED, no ? o.notTaken() : NOT_REACHED); return m;
     }
@@ -183,11 +185,20 @@ public final class SuggestionBoard {
             if (m == null || last.get(key).plusSeconds(600).isBefore(l.at)) { m = blank("look|" + l.symbol + "|" + l.at, l.at, l.symbol); m.put("times", 0); open.put(key, m); out.add(m); }
             last.put(key, l.at); m.put("at", l.at.toString()); m.put("times", (Integer) m.get("times") + 1);
             m.put("agent", "Scalper"); m.put("strategy", "Normal scalper"); m.put("version", l.version); m.put("timeframe", "1 min"); m.put("regime", l.regime); m.put("bias", l.trend5m); m.put("family", l.family); m.put("action", wait ? "WAIT" : "SKIP"); m.put("kind", "SUGGESTION");
-            m.put("status", wait ? "WAITING" : "SKIPPED"); m.put("mode", "PAPER"); m.put("order", "Not sent"); if (wait) { m.put("entryReason", l.reason); m.put("side", l.decision.endsWith("PUT") ? "PE" : "CE"); } else m.put("rejectReason", riskSaidNo(l.code) ? l.code : l.reason != null ? l.reason : words(l.code));
+            m.put("status", wait ? "WAITING" : "SKIPPED"); m.put("mode", "PAPER"); m.put("order", "Not sent"); if (wait) { m.put("entryReason", l.reason); m.put("side", l.decision.endsWith("PUT") ? "PE" : "CE"); } else m.put("rejectReason", riskSaidNo(l.code) ? l.code : "REJECTED".equals(l.decision) && l.code != null ? refused(l.code) : l.reason != null ? l.reason : words(l.code));
+            if ("REJECTED".equals(l.decision) && l.code != null) m.put("entryReason", l.reason); // a good setup that a later check stopped: what was good about it goes with "Why"
+            m.put("room", l.room); if (l.room != null) m.put("rejectReason", name(l) + l.room.line());
             String said = riskSaidNo(l.code) ? l.code : riskSaidNo(l.reason) ? l.reason : null; risk(m, said != null ? ShadowTracker.RISK_REJECTED : ShadowTracker.RISK_NOT_EVALUATED, said != null ? said : wait ? "Checked when the price is reached" : NOT_REACHED);
             if ("EXPIRED".equals(l.decision)) m.put("status", "EXPIRED");
         }
         return out;
+    }
+    /** "Pullback in a trend, put: " */
+    private static String name(SkipTracker.Look l) { String f = ScalpFamily.rules(l.family == null ? ScalpFamily.OTHER : l.family).label(); return Character.toUpperCase(f.charAt(0)) + f.substring(1) + (l.room.put() ? ", put: " : ", call: "); }
+    /** What stopped a setup that was good enough by itself: "EXTENDED: price is already 3.9x ..." without the code word. */
+    static String refused(String code) {
+        if (code.equals("RANKED_LOWER")) return "Another index had the better trade at the same moment"; int i = code.indexOf(": "); String t = i > 0 && code.substring(0, i).matches("[A-Z_]+") ? code.substring(i + 2) : words(code);
+        return t.isEmpty() ? code : Character.toUpperCase(t.charAt(0)) + t.substring(1);
     }
     static String words(String code) {
         if (code == null) return null;

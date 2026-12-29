@@ -75,6 +75,8 @@ public class ShadowTracker {
         public Boolean expiryDay;
         /** What Scout or Strategist said against this trade when it was taken anyway ("Scout: results today"); null when they said nothing. */
         public String crewNote;
+        /** For a trade that began with an EMA cross: the pair and direction ("50/200|DOWN"), and the name of that one cross. */
+        public String crossTag, crossId;
         /** Joins the Hunter's pick with the setup that would have been first without it (see AgentScore). */
         public String pairId;
         /** The first time the exit watch said "leave now": when, why, the option's bid then, and the rupee result of leaving there. The trade itself goes on, so both results are known. */
@@ -418,6 +420,7 @@ public class ShadowTracker {
         if (items.isEmpty()) return; var s = items.get(items.size() - 1);
         s.riskStatus = status; s.riskReason = reason == null || reason.length() <= 300 ? reason : reason.substring(0, 300); s.capitalAtEntry = capital; s.intent = intent; s.overBudget = overBudget; save();
     }
+    public synchronized void crossLast(String tag, String id) { if (!items.isEmpty()) { var s = items.get(items.size() - 1); s.crossTag = tag; s.crossId = id; save(); } }
     public synchronized void paperHoursLast() { if (!items.isEmpty()) { items.get(items.size() - 1).paperHours = true; save(); } }
     public synchronized void paperLimitLast() { if (!items.isEmpty()) { items.get(items.size() - 1).paperLimit = true; save(); } }
     public synchronized void whyLast(String why) { if (items.isEmpty()) return; items.get(items.size() - 1).why = why == null || why.length() <= 600 ? why : why.substring(0, 600); }
@@ -587,7 +590,7 @@ public class ShadowTracker {
             s.liveUnderlying = u == null ? 0 : u.ltp().doubleValue();
             double risk = Math.abs(s.underlyingEntry - s.underlyingStop);
             s.liveR = risk > 0 && s.liveUnderlying > 0 ? ("CE".equals(s.direction) ? s.liveUnderlying - s.underlyingEntry : s.underlyingEntry - s.liveUnderlying) / risk : 0;
-            s.livePnlInr = s.liveBid > 0 && s.quantity > 0 ? ((s.liveBid - s.entry) * s.quantity - com.marketai.audit.CostModel.forKey(s.optionKey).roundTrip(s.entry, s.liveBid, s.quantity)) * s.riskScale : 0;
+            s.livePnlInr = s.asTradedKnown ? s.asTradedPnlInr /* the option has left at its own stop or target: what it costs now is no longer this trade's result */ : s.liveBid > 0 && s.quantity > 0 ? ((s.liveBid - s.entry) * s.quantity - com.marketai.audit.CostModel.forKey(s.optionKey).roundTrip(s.entry, s.liveBid, s.quantity)) * s.riskScale : 0;
         }
     }
 

@@ -67,7 +67,7 @@ public class LocalLearning {
     /** After the 11 basic numbers and EXTRA: order flow and the EMA and VWAP picture at the entry. The order is part of the schema. */
     public static final List<String> FLOW = List.of("flowAgree", "futDelta5m", "zoneBehind", "zoneAhead", "ctxVwap", "ctxEma");
     record Lab(String folder, String strategy, String version) {}
-    static final List<Lab> LABS = List.of(new Lab("vwap", AiTrader.LAB_VWAP, com.marketai.signal.SignalDesk.VWAP_VERSION), new Lab("ema", AiTrader.LAB_EMA, com.marketai.signal.SignalDesk.EMA_VERSION));
+    static final List<Lab> LABS = List.of(new Lab("vwap", AiTrader.LAB_VWAP, com.marketai.signal.SignalDesk.VWAP_VERSION), new Lab("ema", AiTrader.LAB_EMA, com.marketai.signal.SignalDesk.EMA_VERSION), new Lab("cross", AiTrader.LAB_CROSS, com.marketai.signal.SignalDesk.CROSS_VERSION));
     private final Map<String, Model> labModels = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile List<Map<String, Object>> labStatus = List.of();
 
@@ -77,8 +77,33 @@ public class LocalLearning {
     }
     /** The approved model of this one test rule, or null. Its answer is written on the paper trade and compared later; it allows and blocks nothing. */
     public Prediction estimateFor(String strategy, Map<String, Double> facts, String symbol, String direction, String regime, String family) {
+        if (com.marketai.flow.FlowResearch.research(strategy)) return estimateFlow(strategy,facts);
         var m = labModels.get(strategy); if (m == null || facts == null) return null;
         try { return predict(m, labVector(facts, symbol, direction, regime, family)); } catch (RuntimeException e) { return null; }
+    }
+    static final List<String> ORDERFLOW_FEATURES=List.of("flowKnown","flowGroups","flowDelta1m","flowNetRR","futBuyEdge","futVwapPct","futBook","futDelta5m","zoneBehind","zoneQuality","zoneAhead","daysToExpiry");
+    private final Map<String,ModelDriftMonitor.Report> flowDrift = new java.util.concurrent.ConcurrentHashMap<>();
+    public Map<String,ModelDriftMonitor.Report> flowDriftStatus(){return Map.copyOf(flowDrift);}
+    private Prediction estimateFlow(String strategy,Map<String,Double> facts) {
+        if(facts==null)return null;
+        String name=strategy.substring(com.marketai.flow.FlowResearch.PREFIX.length());
+        if(!Set.of("paired","ORDER_BLOCK_RETEST","CVD_DIVERGENCE","FLOW_MOMENTUM","VWAP_FLOW_RECLAIM","POC_BREAKOUT","LIQUIDITY_SWEEP","FLOW_REVERSAL","FLOW_ABSORPTION").contains(name))return null;
+        try {
+            var folder=dir.resolve("orderflow").resolve(name);
+            for(String file:List.of("approved.json","previous-approved.json")) {
+            if(!Files.isRegularFile(folder.resolve(file)))continue;
+            var m=json.readValue(folder.resolve(file).toFile(),Model.class);
+            if(!"orderflow-v2".equals(m.schema())||m.samples()<500||m.validation()==null||!Boolean.TRUE.equals(m.validation().get("passesScreen"))||!strategy.equals(m.validation().get("strategy"))||!ORDERFLOW_FEATURES.equals(m.validation().get("features"))||!(m.winR()>0)||!(m.lossR()>0)||m.trees()==null||m.trees().isEmpty())return null;
+            for(var tree:m.trees())for(var node:tree)if(node.feature()>=ORDERFLOW_FEATURES.size())return null;
+            double[] x=ORDERFLOW_FEATURES.stream().mapToDouble(k->facts.getOrDefault(k,Double.NaN)).toArray();
+            String driftKey=name+":"+m.version();
+            var seen=shadow.closedAll().stream().filter(s->com.marketai.flow.FlowResearch.eligible(s)&&strategy.equals(s.strategy)&&m.version().equals(s.mlVersion)&&s.mlProbability!=null&&Double.isFinite(s.mlProbability)).sorted(Comparator.comparing(s->s.created)).map(s->new ModelDriftMonitor.Seen(s.mlProbability,ShadowTracker.netR(s),ORDERFLOW_FEATURES.stream().mapToDouble(k->s.facts.getOrDefault(k,Double.NaN)).toArray())).toList();
+            var report=flowDrift.compute(driftKey,(k,old)->old!=null&&old.off()?old:ModelDriftMonitor.check(seen,m.trainWinRate(),m.featureMean(),m.featureStd(),m.created()==null?null:Instant.parse(m.created()),Instant.now()));
+            if(report.off())continue;
+            var p=predict(m,x);if(Double.isFinite(p.probability())&&Double.isFinite(p.expectedR()))return p;
+            }
+            return null;
+        }catch(Exception e){return null;} // research only; never authorizes or blocks an order
     }
     private void exportFlowResearch(List<ShadowTracker.Shadow> closed) throws java.io.IOException {
         var folder=dir.resolve("orderflow"); Files.createDirectories(folder);
@@ -347,6 +372,9 @@ public class LocalLearning {
         } catch (Exception e) { return null; }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AutomaticMlTraining automaticTraining;
+
     public Map<String, Object> status() {
 
         var m = model;
@@ -355,6 +383,11 @@ public class LocalLearning {
                 new LinkedHashMap<>();
 
         result.put("status", status);
+        if (automaticTraining != null) result.put("automation", automaticTraining.status());
+        try {
+            Path report = dir.resolve("automation.json");
+            if (Files.isRegularFile(report)) result.put("trainingJobs", json.readValue(report.toFile(), Map.class));
+        } catch (Exception e) { result.put("trainingReportError", String.valueOf(e.getMessage())); }
 
         result.put(
                 "version",
@@ -670,7 +703,9 @@ public class LocalLearning {
 
             int width = V2.equals(candidate.schema()) ? 11 + EXTRA.size() : 11;
             if (!V1.equals(candidate.schema()) && !V2.equals(candidate.schema())
-                    || candidate.samples() < 200
+                    || candidate.samples() < (V2.equals(candidate.schema()) ? 800 : 200)
+                    || candidate.validation() == null
+                    || !Boolean.TRUE.equals(candidate.validation().get("passesScreen"))
                     || candidate.trees() == null
                     || candidate.trees().isEmpty()
                     || !Double.isFinite(candidate.intercept())

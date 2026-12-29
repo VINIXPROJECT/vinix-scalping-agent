@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Service
 public class SignalDesk {
-    public static final String VWAP = "VWAP", EMA = "EMA", VWAP_VERSION = "vwap-2", EMA_VERSION = "ema-2";
+    public static final String VWAP = "VWAP", EMA = "EMA", CROSS = "CROSS", VWAP_VERSION = "vwap-2", EMA_VERSION = "ema-2", CROSS_VERSION = "cross-2";
     public static final List<String> FRAMES = List.of("5 min", "15 min", "1 day");
 
     public static final class Event { public String key, symbol, underlying, frame, name; public boolean up, major; public Instant candle, seen; public double price, fast, slow; }
@@ -34,7 +34,7 @@ public class SignalDesk {
     private final List<String> keys; private final History history = new History();
     private record Bars(LocalDate day, List<Ohlcv> quarter, List<Ohlcv> daily) {}
     private final Map<String, Bars> longBars = new ConcurrentHashMap<>(); private final Map<String, Instant> retry = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, EmaCross.State>> ema = new ConcurrentHashMap<>(); private final Map<String, Seen> vwap = new ConcurrentHashMap<>();
+    private final Map<String, List<Ohlcv>> fives = new ConcurrentHashMap<>(); private final Map<String, Map<String, EmaCross.State>> ema = new ConcurrentHashMap<>(); private final Map<String, Seen> vwap = new ConcurrentHashMap<>();
     /** A VWAP reading with where it came from: which index it speaks for, the future it was read from, and the last candle in it. */
     record Seen(String index, String future, Instant candle, VwapRead.State state) {}
     /** Oldest reading that may still be used: a 1-minute candle that ended three minutes ago; a 5-minute candle whose successor should have arrived long since. */
@@ -46,6 +46,7 @@ public class SignalDesk {
         this.data = data; this.nse = nse; this.flow = flow; this.notices = notices; this.telegram = telegram; this.journal = journal;
         this.keys = Arrays.stream(underlyings.split(",")).map(String::trim).filter(k -> k.contains("_INDEX|")).toList();
         try { journal.load(STATE, History.class).ifPresent(h -> history.items.addAll(h.items)); } catch (RuntimeException ignored) { }
+        try { journal.load(USED, Used.class).ifPresent(u -> { if (u.items() != null) used.putAll(u.items()); }); } catch (RuntimeException ignored) { }
         try { journal.load(OUTCOMES, Kept.class).ifPresent(o -> outcomes.addAll(o.items())); } catch (RuntimeException ignored) { }
     }
 
@@ -76,7 +77,7 @@ public class SignalDesk {
     private void look(String k, Instant now) {
         var p = data.get(k, true, 20); if (p == null) return;
         var day = Candles.day(now); var done = p.minutes().stream().filter(b -> !b.time().plusSeconds(60).isAfter(now)).toList();
-        var states = new LinkedHashMap<String, EmaCross.State>(); var five = EmaCross.read(Candles.aggregate(done, 5, now)); if (five != null) states.put("5 min", five);
+        var states = new LinkedHashMap<String, EmaCross.State>(); var bars5 = Candles.aggregate(done, 5, now); fives.put(k, List.copyOf(bars5)); var five = EmaCross.read(bars5); if (five != null) states.put("5 min", five);
         var more = longBars.get(k);
         if (more != null && more.day().equals(day)) {
             var q = new ArrayList<>(Candles.before(more.quarter(), day)); q.addAll(Candles.aggregate(Candles.forDay(done, day), 15, now)); var s = EmaCross.read(q); if (s != null) states.put("15 min", s);
@@ -119,13 +120,13 @@ public class SignalDesk {
         }
         String text = String.format(Locale.ROOT, "%s, %s candles, at %.2f; candle of %s, EMA %d %.2f, EMA %d %.2f", symbol(k), frame, c.price(), c.at().atZone(ZoneId.of("Asia/Kolkata")).format(java.time.format.DateTimeFormatter.ofPattern(frame.equals("1 day") ? "d MMM" : "HH:mm", Locale.ROOT)), c.fast(), c.fastValue(), c.slow(), c.slowValue());
         boolean fresh = notices.add(c.major() ? c.up() ? "Golden Cross" : "Death Cross" : "EMA cross", c.up() ? "GOOD" : "BAD", symbol(k) + ": " + c.name(), text + (c.major() ? ". EMA 50 is now " + (c.up() ? "above" : "below") + " EMA 200." : "."), symbol(k), key, now);
-        if (fresh && c.major() && telegram != null) try { telegram.send("VINIX: " + c.name() + " on " + text + ". Information only, no order."); } catch (RuntimeException ignored) { }
+        if (fresh && c.major() && telegram != null) try { telegram.send("VINIX: " + c.name() + " on " + text + (frame.equals("5 min") ? ". The paper test follows it only when its other checks agree. Never a real order." : ". Information only, no order.")); } catch (RuntimeException ignored) { }
     }
 
     // ------------------------------------------------------------------ ideas for the paper runner
     /** What the VWAP and EMA rules see on this index now: at most one idea each. facts and premium come from the runner. spot and range1: the index and its normal candle. */
-    public List<Idea> ideas(String k, double spot, double range1, Instant now, java.util.function.Function<Boolean, Map<String, Double>> facts, java.util.function.Function<Boolean, Double> premium) {
-        var out = new ArrayList<Idea>(); var five = ema.getOrDefault(k, Map.of()).get("5 min"); String oldEma = emaProblem(five, now); if (oldEma != null) five = null;
+    public List<Idea> ideas(String k, double spot, double range1, Instant now, java.util.function.Function<Boolean, Map<String, Double>> facts, java.util.function.Function<Boolean, Double> premium, String regime) {
+        EmaCross.Cross emaCross = null; var out = new ArrayList<Idea>(); var five = ema.getOrDefault(k, Map.of()).get("5 min"); String oldEma = emaProblem(five, now); if (oldEma != null) five = null;
         var seen = vwap.get(k); String oldVwap = vwapProblem(seen, k, nse.futures().get(k), now); var v = oldVwap == null ? seen.state() : null; Integer poc = poc(k);
         if (seen != null && v == null) out.add(new Idea(VWAP, VWAP_VERSION, false, Double.NaN, Double.NaN, 0, 0, null, "The VWAP reading is too old or from another contract", List.of(), oldVwap));
         if (v != null) {
@@ -136,13 +137,41 @@ public class SignalDesk {
             var c = five.fresh(13, 26, 0); if (c == null) { var q = five.fresh(5, 13, 0); if (q != null && Boolean.valueOf(q.up()).equals(five.isAbove(13, 26))) c = q; }
             boolean recent = c != null && five.at().plusSeconds(600).isAfter(now); // stricter than emaProblem: the candle ended less than five minutes ago
             if (recent) {
+                emaCross = c;
                 if (v == null || v.side() != (c.up() ? 1 : -1)) out.add(new Idea(EMA, EMA_VERSION, !c.up(), Double.NaN, Double.NaN, 0, 0, c.name(), c.name() + " on 5-minute candles", List.of(), v == null ? "VWAP_UNKNOWN" : "AGAINST_VWAP"));
                 else if (v.choppy()) out.add(new Idea(EMA, EMA_VERSION, !c.up(), Double.NaN, Double.NaN, 0, 0, c.name(), c.name() + ", but " + v.text(), List.of(), "CHOPPY"));
                 else out.add(build(EMA, EMA_VERSION, !c.up(), spot, range1, 1.6 * range1, c.name(), c.name() + " on 5-minute candles, price on the right side of VWAP", 0.6, v.side() * v.slope(), five, facts, premium, poc));
             }
         }
+        var big = CrossRule.read(fives.get(k), spot, regime, now); // Golden or Death Cross, with its own rules
+        if (big == null) crossFacts.remove(k); else { crossFacts.put(k, big.facts()); out.add(cross(big, facts, premium)); }
+        ids.keySet().removeIf(x -> x.startsWith(k + "|")); if (big != null) ids.put(k + "|" + CROSS, big.id()); if (emaCross != null) ids.put(k + "|" + EMA, CrossRule.id(emaCross));
         for (var i : out) lastIdea.put(k + "|" + i.kind(), describe(k, i, now));
         return out;
+    }
+
+    /** The last questions before a paper trade. Order flow does not decide here: it is written down, so both kinds can be compared later. */
+    static Idea cross(CrossRule.Read c, java.util.function.Function<Boolean, Map<String, Double>> facts, java.util.function.Function<Boolean, Double> premium) {
+        String why = c.cross().name() + " on 5-minute candles", no = c.problem(); var reasons = new ArrayList<String>();
+        if (no == null) {
+            Double p = premium.apply(c.put()), ahead = facts.apply(c.put()).get("zoneAhead");
+            no = p == null || !Double.isFinite(p) ? "the option's move of the last minute is not known" : p <= 0 ? "the option is not rising with the index" : ahead != null && ahead > 0 && ahead < 1.2 ? "a zone on the other side is right in the way" : null;
+            reasons.add("the averages are moving apart and point this way"); reasons.add("the stop is behind the last " + (c.put() ? "high" : "low"));
+        }
+        return new Idea(CROSS, CROSS_VERSION, c.put(), c.stop(), c.target(), CrossRule.MINUTES, c.score(), c.cross().name(), why, List.copyOf(reasons), no);
+    }
+
+    /* Which crosses have had their paper trade. Kept in the database, so neither a restart nor a cleared trade list can trade one twice. */
+    static final String USED = "cross-used-v1"; public record Used(Map<String, String> items) {}
+    private final Map<String, String> used = new LinkedHashMap<>(), ids = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, Double>> crossFacts = new ConcurrentHashMap<>();
+    /** How far apart, how steep and how direct it was: for the record and the learning data. */
+    public Map<String, Double> crossFacts(String k) { return crossFacts.getOrDefault(k, Map.of()); }
+    /** The cross behind the newest idea of this kind; null when it has none. */
+    public String crossId(String k, String kind) { return ids.get(k + "|" + kind); }
+    public boolean traded(String k, String kind, String id) { synchronized (used) { return used.containsKey(k + "|" + kind + "|" + id); } }
+    public void markTraded(String k, String kind, String id, Instant now) {
+        synchronized (used) { used.put(k + "|" + kind + "|" + id, now.toString()); while (used.size() > 400) used.remove(used.keySet().iterator().next()); try { journal.save(USED, new Used(new LinkedHashMap<>(used))); } catch (RuntimeException ignored) { } }
     }
 
     private static Idea build(String kind, String version, boolean put, double spot, double range1, double risk, String setup, String why, double candle, double slope, EmaCross.State five,

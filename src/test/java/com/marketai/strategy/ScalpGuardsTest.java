@@ -40,6 +40,15 @@ class ScalpGuardsTest {
         assertEquals("LOW_ROOM", code(ScalpEntryValidator.check(call(0.8, null), snap(Map.of("prevHigh", 25006.0)), 1.0)));
     }
 
+    @Test void theLowABreakHasJustMadeIsNotASupport() {
+        var base = Map.<String, Object>of("regime", "TREND_DOWN", "trend5m", "DOWN", "priceVsVwapInRanges", -1.0, "priceVsEma21InRanges", -0.8, "dayLow", 24994.0, "recentLow20m", 25003.0);
+        var now = new LinkedHashMap<>(base); now.put("localFacts", Map.of("dayLowBefore", 25003.0)); var p = put(0.6, null);
+        assertNull(ScalpEntryValidator.check(p, snap(now), 1.0), "the low of the breaking candle itself"); assertTrue(ScalpEntryValidator.paperOnly(p, snap(now)), "but a real order keeps the stricter reading");
+        now.put("localFacts", Map.of("dayLowBefore", 24994.0)); assertEquals("LOW_ROOM", code(ScalpEntryValidator.check(p, snap(now), 1.0)), "a low that was there before still counts"); assertEquals("LOW_ROOM", code(ScalpEntryValidator.check(p, snap(base), 1.0)), "without the earlier reading: as before");
+        var up = new LinkedHashMap<String, Object>(Map.of("dayHigh", 25006.0, "recentHigh20m", 24997.0, "localFacts", Map.of("dayHighBefore", 24997.0))); assertNull(ScalpEntryValidator.check(call(0.6, null), snap(up), 1.0)); assertTrue(ScalpEntryValidator.paperOnly(call(0.6, null), snap(up)));
+        up.put("prevHigh", 25006.0); assertEquals("LOW_ROOM", code(ScalpEntryValidator.check(call(0.6, null), snap(up), 1.0)), "yesterday's high is a real level"); assertFalse(ScalpEntryValidator.paperOnly(call(0.6, null), snap(Map.of())));
+    }
+
     @Test void aWildMarketIsJudgedOnFactsNotOnConfidence() {
         var wild = Map.<String, Object>of("regime", "HIGH_VOLATILITY");
         assertEquals("HIGH_VOLATILITY", code(ScalpEntryValidator.check(call(0.95, null), snap(wild), 3.0)), "sure, but nothing broke");

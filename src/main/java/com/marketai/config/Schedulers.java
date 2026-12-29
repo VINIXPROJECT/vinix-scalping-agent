@@ -22,5 +22,7 @@ public class Schedulers {
 
     @Bean(name = "taskScheduler") public ThreadPoolTaskScheduler taskScheduler() { return pool("main-jobs", 1); }
     @Bean(name = PROTECTION) public ThreadPoolTaskScheduler protection() { return pool("protection", 5); }
+    /** The commodity module has its own threads, so it can never hold up a stock job. */
+    @Bean(name = "commodity") public ThreadPoolTaskScheduler commodity() { return pool("commodity", 3); }
     @Bean(name = AGENTS) public ThreadPoolTaskScheduler agents() { return pool("agents", 8); }
 }

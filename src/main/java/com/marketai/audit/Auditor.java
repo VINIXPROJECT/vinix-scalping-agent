@@ -94,6 +94,9 @@ public final class Auditor {
         return out;
     }
 
+    /** Name of the check that stops real orders but not the paper scalpers. */
+    public static final String THIN = "costs-real-order";
+
     private Check candleHealth(String name, List<Ohlcv> day, AuditInputs in, int minBars, boolean strictGaps) {
         if (!Candles.isSession(in.now())) return Check.pass(DATA, name, "Outside regular session; freshness not evaluated");
         if (day.isEmpty()) return Check.block(DATA, name, "No candles received for today");
@@ -328,7 +331,9 @@ public final class Auditor {
             double share = gainCost / grossGain, rr = netGain / netLoss, breakeven = netLoss / (netGain + netLoss) * 100;
             String t = f("Target gain INR %.0f, costs INR %.0f (%.0f%% of gain), stop loss INR %.0f incl. costs, net reward:risk %.2f, break-even win rate %.0f%%",
                     grossGain, gainCost, share * 100, netLoss, rr, breakeven);
-            if (share > cfg.maxCostShare || rr < cfg.minNetRR) out.add(Check.block(RISK, "costs", t + "; costs eat too much of the edge"));
+            if (share > cfg.maxCostShare || rr < cfg.paperMinNetRR) out.add(Check.block(RISK, "costs", t + "; costs eat too much of the edge"));
+            // too thin for real money, but good enough to try on paper: still a block for every order; only the paper scalpers may pass it
+            else if (rr < cfg.minNetRR) out.add(Check.block(RISK, THIN, t + f("; a real order needs %.1f", cfg.minNetRR)));
             else if (share > cfg.warnCostShare || rr < cfg.warnNetRR) out.add(Check.warn(RISK, "costs", t));
             else out.add(Check.pass(RISK, "costs", t));
         }

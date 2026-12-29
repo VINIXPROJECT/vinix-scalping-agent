@@ -177,6 +177,13 @@ class AuditorTest {
         assertTrue(blocked(r, "costs"), r.toText());
     }
 
+    @Test void thinProfitStopsARealOrderButHasItsOwnName() {
+        int thin = 0, full = 0, fine = 0;
+        for (double target = 7; target < 30; target += .25) { double tg = target; var r = run(change(v -> { double e = ((Number) v[16]).doubleValue(); v[17] = e - 6; v[18] = e + tg; return v; }));
+            if (blocked(r, Auditor.THIN)) { thin++; assertFalse(r.approved(), "no real order"); assertFalse(blocked(r, "costs")); } else if (blocked(r, "costs")) full++; else fine++; }
+        assertTrue(thin > 0 && fine > 0, thin + " thin, " + full + " refused, " + fine + " fine");
+    }
+
     @Test void vixSpikeBlocks() {
         assertTrue(blocked(run(change(v -> { v[23] = session(TODAY, 11 * 60, 17, 0, 0, 0); return v; })), "india-vix"));
     }

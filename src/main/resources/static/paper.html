@@ -232,7 +232,7 @@ td details{max-width:420px;min-width:120px}
   <button id="stop" onclick="agent('stop')">Stop agent</button>
   <button class="danger" onclick="emergencyExit()" title="Ask the broker to exit agent-owned positions and stop new buys">Emergency exit</button>
   <details class="more"><summary>More</summary><div class="menu">
-  <label class="autostart" title="After each Upstox login: selects Auto (best tested) and starts the agent. Live orders are not changed."><input type="checkbox" id="autoStart"> Start automatically after login</label>
+  <label class="autostart" title="After each Upstox login: starts the agent. The strategy is set to Scalp at every login; you can switch it afterwards. Live orders are not changed."><input type="checkbox" id="autoStart"> Start automatically after login</label>
   <button id="logout" type="button" hidden title="End your PIN session on this device">Log out</button>
   </div></details>
   <span id="emergencyResult" role="status"></span>
