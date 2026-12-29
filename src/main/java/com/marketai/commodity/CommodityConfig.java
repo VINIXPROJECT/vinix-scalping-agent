@@ -78,6 +78,8 @@ public class CommodityConfig {
         historyDays = Math.min(365, Math.max(10, r.whole("history-test.days", historyDays)));
     }
 
+    /** A strategy name that is not known stops new trades; no other strategy is taken in its place. */
+    public boolean knownStrategy() { return CrossStrategy.ID.equals(strategy) || EmaFibStrategy.ID.equals(strategy); }
     public boolean paper() { return "paper".equals(mode); }
     public double riskLimit(String id) { return maxRiskOf.getOrDefault(id, maxRisk); }
 

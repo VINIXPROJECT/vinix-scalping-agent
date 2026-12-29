@@ -169,6 +169,7 @@ public class CommodityDesk {
         var c = new ArrayList<Check>(); var h = hours;
         c.add(Check.of("Contract size", l.contract != null && l.contract.warning() == null && l.contract.lotSize() > 0 && l.contract.multiplier() > 0, "Broker contract metadata must match"));
         c.add(Check.of("Recovery", caughtUp, "Restart recovery must finish"));
+        if (!k.knownStrategy()) c.add(Check.of("Strategy setting", false, "\"" + k.strategy + "\" is not a known strategy, so nothing is traded (ema-cross or ema-fib)"));
         c.add(Check.of("Paper mode", state.on && k.paper() && !broker.realMoney(), !k.paper() ? "The mode is not \"paper\", so nothing is traded" : state.on ? "On" : "You switched new trades off"));
         if (h == null || h.open() == null || !h.trading(now)) c.add(Check.of("Trading hours", false, h == null ? "Hours not known yet" : h.open() == null ? h.note() : "MCX is closed now"));
         else {
@@ -280,6 +281,9 @@ public class CommodityDesk {
         if (f != null) m.put("fib", mapOf("side", side, "from", f.from(), "to", f.to(), "depth", f.depth(), "fromAt", z.at[f.fromBar()].getEpochSecond(), "toAt", z.at[f.toBar()].getEpochSecond(), "levels", f.levels()));
         m.put("trades", state.trades.stream().filter(t -> t.commodity.equals(id) && t.openedAt.isAfter(z.at[Math.max(0, z.n - 180)])).map(t -> mapOf("side", t.side, "at", t.openedAt.getEpochSecond(), "entry", t.entry, "stop", t.stop, "target", t.target, "exit", t.exit, "exitAt", t.closedAt == null ? null : t.closedAt.getEpochSecond(), "open", t.open())).toList()); return m;
     }
+    /** For the strategy lab: the contract in use and today's hours, so both look at the same market. */
+    synchronized CommodityData.Contract contract(String id) { return live.get(id).contract; }
+    MarketHours.Day hours() { return hours; }
     /* for tests */
     Live live(String id) { return live.get(id); } State state() { return state; } void hours(MarketHours.Day d) { hours = d; }
 }

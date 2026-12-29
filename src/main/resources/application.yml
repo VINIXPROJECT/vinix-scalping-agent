@@ -283,6 +283,31 @@ commodity:
   candle-minutes: ${COMMODITY_CANDLE_MINUTES:15}  # 5 or 15 (was 5 until 29 Dec 2026)
   strategy: ${COMMODITY_STRATEGY:ema-cross}   # ema-cross = buy only: 50 EMA cross, confirmed by a bullish candle or a pullback, stop at the close of the crossing candle (since 29 Dec 2026)
                                 # ema-fib = the older rules (buy and sell, with momentum, volume and Fibonacci). "confirm", "fibonacci" and "stop.structure-candles" below are only for those
+  lab:                          # the strategy lab: 132 strategies, each on paper with its own account. It never changes the main strategy above
+    enabled: ${COMMODITY_LAB:true}
+    live-feed: ${COMMODITY_LAB_FEED:true}   # own live line to Upstox (order flow). Upstox allows 2 lines per user; the index options use the other one
+    switched-off: ""            # strategies that start switched off: a family (orb) or one id (vwap.SELL.5m.2R), separated by commas. Read once; after that the switches on the screen count
+    extra: ""                   # more strategies, for example ema20-pullback.BUY.15m.2R+stop=atr+trail=swing. A name that cannot be read is refused and shown on the screen
+    capital: 500000             # INR paper money per strategy
+    max-open-risk: 6000         # INR, all open trades of one strategy together
+    max-same-group: 1           # open trades in one direction in gas and oil (energy), or gold and zinc (metals)
+    depth-buffer: 2             # waiting orders must hold this many times the order, on both sides
+    quote-max-age-seconds: 5
+    min-room: 0.6               # the next known level must be at least this part of the way to the target
+    max-crosses: 4              # more crosses of the 50 EMA in 40 candles = choppy, no trend strategies
+    opening-range-minutes: 30
+    archive-dir: data/commodity-candles   # Upstox gives no candles of expired MCX contracts, so the app keeps its own
+    # per commodity (natgas, gold, zinc, crude): min-volume, max-stretch, adx-trend, max-spread-pct, margin-pct, test-spread-ticks, for example
+    # crude: { max-spread-pct: 0.08, margin-pct: 0.40 }
+    learning:
+      min-trades: 500           # checked trades before a strategy is trained
+      min-days: 30
+      dir: data/local-ml/commodity   # must stay inside ai.local.model-dir
+    research:
+      train-part: 0.5           # of the past days: to choose
+      check-part: 0.25          # to check the choice; the rest stays closed until both are passed
+      min-profit-factor: 1.3
+      max-drawdown-r: 15
   cross:                        # only for ema-cross
     max-candles: 12             # the confirmation must come within this many candles of the cross
     min-stop-atr: 0.3           # an entry closer to the crossing price than this is refused (1 = one normal candle)

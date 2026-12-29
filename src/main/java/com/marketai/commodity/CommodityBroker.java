@@ -9,8 +9,9 @@ import java.time.Instant;
 public interface CommodityBroker {
     /** Seconds since the last trade in the contract. The buyer's and seller's prices themselves must be newer (see fresh); mini contracts can go half a minute without a trade. */
     int TRADED_WITHIN = 60;
-    record Quote(double last, double bid, double ask, double volume, double oi, Instant tradedAt, Instant seenAt, double bidQty, double askQty) {
-        Quote(double last, double bid, double ask, double volume, double oi, Instant tradedAt, Instant seenAt) { this(last, bid, ask, volume, oi, tradedAt, seenAt, 0, 0); }
+    record Quote(double last, double bid, double ask, double volume, double oi, Instant tradedAt, Instant seenAt, double bidQty, double askQty, Depth depth) {
+        Quote(double last, double bid, double ask, double volume, double oi, Instant tradedAt, Instant seenAt) { this(last, bid, ask, volume, oi, tradedAt, seenAt, 0, 0, null); }
+        Quote(double last, double bid, double ask, double volume, double oi, Instant tradedAt, Instant seenAt, double bidQty, double askQty) { this(last, bid, ask, volume, oi, tradedAt, seenAt, bidQty, askQty, null); }
         boolean fresh(Instant now, int seconds) { return last > 0 && seenAt != null && !seenAt.isAfter(now) && seenAt.plusSeconds(10).isAfter(now) && tradedAt != null && !tradedAt.isAfter(now) && tradedAt.plusSeconds(seconds).isAfter(now); }
         double spreadPct() { return bid > 0 && ask > 0 && ask >= bid ? (ask - bid) / last * 100 : Double.NaN; }
     }

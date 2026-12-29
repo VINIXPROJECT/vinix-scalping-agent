@@ -18,14 +18,15 @@ public final class Risk {
     static double directionalCosts(CommoditySpec s, CommodityConfig k, int side, double entry, double exit) { return costs(s, k, side > 0 ? entry : exit, side > 0 ? exit : entry); }
     static double loss(CommoditySpec s, CommodityConfig k, int side, double entry, double stop) { double fill = stop - side * k.slippageTicks * s.tick(); return Math.abs(entry - fill) * s.perPoint() + directionalCosts(s, k, side, entry, fill); }
 
-    static List<Check> trade(CommoditySpec s, CommodityConfig k, int side, double entry, double stop, double target) {
+    static List<Check> trade(CommoditySpec s, CommodityConfig k, int side, double entry, double stop, double target) { return trade(s, k, side, entry, stop, target, k.targetR, k.minNetR); }
+    static List<Check> trade(CommoditySpec s, CommodityConfig k, int side, double entry, double stop, double target, double targetR, double minNetR) {
         var l = new ArrayList<Check>(); double risk = side * (entry - stop), reward = side * (target - entry);
         l.add(Check.of("Stop is set", risk > 0, risk > 0 ? "Stop " + stop : "There is no valid stop"));
-        l.add(Check.of("Reward against risk", risk > 0 && reward >= k.targetR * risk - s.tick() / 2, risk > 0 ? String.format(Locale.ROOT, "1 to %.1f before costs", reward / risk) : "Cannot be worked out"));
+        l.add(Check.of("Reward against risk", risk > 0 && reward >= targetR * risk - s.tick() / 2, risk > 0 ? String.format(Locale.ROOT, "1 to %.1f before costs", reward / risk) : "Cannot be worked out"));
         double loss = loss(s, k, side, entry, stop), limit = k.riskLimit(s.id()), cost = directionalCosts(s, k, side, entry, stop);
         l.add(Check.of("Loss at the stop", loss <= limit, inr(loss) + " for one lot, limit " + inr(limit)));
         double netReward = reward * s.perPoint() - directionalCosts(s, k, side, entry, target);
-        l.add(Check.of("Net reward against risk", loss > 0 && netReward / loss >= k.minNetR, String.format(Locale.ROOT, "%.2f net R (minimum %.2f)", netReward / loss, k.minNetR)));
+        l.add(Check.of("Net reward against risk", loss > 0 && netReward / loss >= minNetR, String.format(Locale.ROOT, "%.2f net R (minimum %.2f)", netReward / loss, minNetR)));
         double share = risk > 0 ? cost / (risk * s.perPoint()) : 9;
         l.add(Check.of("Costs", share <= k.maxCostShare, inr(cost) + String.format(Locale.ROOT, ", %.0f%% of the risk (limit %.0f%%)", share * 100, k.maxCostShare * 100)));
         return l;
@@ -35,8 +36,8 @@ public final class Risk {
     static List<Check> day(CommoditySpec s, CommodityConfig k, List<PaperTrade> all, Instant now, double newLoss) {
         var l = new ArrayList<Check>(); var today = now.atZone(IST).toLocalDate(); double net = 0, open = 0; int n = 0, each = 0; boolean busy = false; Instant lost = null;
         for (var t : all) {
-            if (t.open()) { open += t.stopAtEntry ? t.plannedCosts : t.riskInr; if (t.commodity.equals(s.id())) busy = true; }
-            else if (t.closedAt.atZone(IST).toLocalDate().equals(today)) { net += t.netInr; if (t.commodity.equals(s.id()) && t.netInr < 0 && (lost == null || t.closedAt.isAfter(lost))) lost = t.closedAt; }
+            if (Account.openAt(t, now)) { open += t.stopAtEntry ? t.plannedCosts : t.riskInr; if (t.commodity.equals(s.id())) busy = true; }
+            else if (t.closedAt != null && !t.closedAt.isAfter(now) && t.closedAt.atZone(IST).toLocalDate().equals(today)) { net += t.netInr; if (t.commodity.equals(s.id()) && t.netInr < 0 && (lost == null || t.closedAt.isAfter(lost))) lost = t.closedAt; }
             if (t.openedAt.atZone(IST).toLocalDate().equals(today)) { n++; if (t.commodity.equals(s.id())) each++; }
         }
         l.add(Check.of("One lot, no open trade", !busy, busy ? "A trade in " + s.name() + " is already open" : "One lot of " + s.lot()));

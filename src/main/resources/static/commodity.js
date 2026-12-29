@@ -124,6 +124,7 @@
 
  function paint(){if(!D)return;if(!D.cards.some(c=>c.id===sel))sel=D.cards[0].id;paintHead();paintPauses();paintTiles();paintSide();paintBelow();paintTrades();paintRefused();paintResults();paintTest()}
  function take(d){if(d&&d.cards){lost=false;D=d;paint()}else if(D){lost=true;paintHead()}else wait.textContent='The app does not answer. Is it running, and are you signed in?'}
- let candleAt='';async function tick(){const d=await get(API);if(!on)return;take(d);const c=card(),k=c?[c.id,c.candleAt,c.trade&&c.trade.t.stop,c.trade&&c.trade.t.id].join():'';if(k!==candleAt||!C||beat++%10===0){candleAt=k;loadChart()}else paintChart()}
+ let candleAt='';let asking=false;async function tick(){if(asking)return;asking=true;let d;try{d=await get(API)}finally{asking=false}if(!on)return;take(d);const c=card(),k=c?[c.id,c.candleAt,c.trade&&c.trade.t.stop,c.trade&&c.trade.t.id].join():'';if(k!==candleAt||!C||beat++%10===0){candleAt=k;loadChart()}else paintChart()}
+ window.VxCommodityKit={el,badge,fact,button,table,get,same,px,inr,plus,big,tone,when,hm};
  window.VxCommodity={live,trades,refused,results,start(){if(on)return;on=true;tick();timer=setInterval(tick,3000)},stop(){on=false;clearInterval(timer)}};
 })();
