@@ -106,7 +106,7 @@
 
  /* boxes this file draws itself */
  const now=el('section','now');now.id='vxNow';now.setAttribute('aria-live','polite');
- const openToday=el('div','opens'),openAll=el('div','opens'),money=el('section','panel money2'),looks=el('section','panel looks'),team=el('section','panel looks team'),doneBox=el('div','panel'),proofBox=el('div','panel'),facts=el('div','panel'),aiBox=el('div','panel'),crewBox=el('div','panel'),localBox=el('div','panel'),perfBox=el('div','panel'),skipBox=el('div','panel');const market=window.VxMarket,board=window.VxBoard,goods=window.VxCommodity,goodsLab=window.VxCommodityLab,luck=window.VxLuck,duoBox=el('div','panel');
+ const openToday=el('div','opens'),openAll=el('div','opens'),money=el('section','panel money2'),looks=el('section','panel looks'),team=el('section','panel looks team'),doneBox=el('div','panel'),proofBox=el('div','panel'),facts=el('div','panel'),aiBox=el('div','panel'),crewBox=el('div','panel'),localBox=el('div','panel'),perfBox=el('div','panel'),skipBox=el('div','panel');const market=window.VxMarket,board=window.VxBoard,goods=window.VxCommodity,goodsLab=window.VxCommodityLab,luck=window.VxLuck,ng2=window.VxNatGas2,duoBox=el('div','panel');
  const ticket=$('ticket');
 
  const crewFrame=el('iframe');crewFrame.title='The crew at work';
@@ -126,7 +126,7 @@
    ['skips','Skipped',[skipBox,secSkips]],
    ['ideas','Recommendations',[lead('Every idea the agent sent for your approval, and what happened to it.'),panelOf('rows'),panelOf('pnlChart')]]]},
   chart:market?{label:'Market',subs:[['map','Live market',[market.node]],...(board?[['signals','EMA and VWAP',[board.sig]]]:[]),['index','Index chart',[$('chartFrame')]]]}:{label:'Chart',nodes:[$('chartFrame')]},
-  ...(goods?{commodity:{label:'Commodity',subs:[['live','Live',[goods.live]],['trades','Paper trades',[goods.trades]],['left','Not traded',[goods.refused]],['results','Results',[goods.results]],...(goodsLab?[['lab','Strategy lab',[goodsLab.lab]],['agents','Agents',[goodsLab.agents]],['past','Past test',[goodsLab.past]],['learn','Learning',[goodsLab.learn]]]:[])]}}:{}),
+  ...(goods?{commodity:{label:'Commodity',subs:[['live','Live',[goods.live]],['trades','Paper trades',[goods.trades]],['left','Not traded',[goods.refused]],['results','Results',[goods.results]],...(goodsLab?[['lab','Strategy lab',[goodsLab.lab]],['agents','Agents',[goodsLab.agents]],['past','Past test',[goodsLab.past]],['learn','Learning',[goodsLab.learn]]]:[]),...(ng2?[['ng2','Natural Gas Mini-2',[ng2.node]]]:[])]}}:{}),
   crew:{label:'Crew',nodes:[crewFrame]},
   strategy:{label:'Strategy',subs:[
    ['active','Active strategy',[panelOf('modes')]],
@@ -193,7 +193,7 @@
   if(board)board.show(v==='trades'&&sub==='suggest'?'sug':v==='trades'&&sub==='strategies'?'perf':v==='chart'&&sub==='signals'?'sig':'');
   if(market)v==='chart'&&sub==='map'?market.start():market.stop();
   if(goods)v==='commodity'?goods.start():goods.stop();if(goodsLab)v==='commodity'?goodsLab.start():goodsLab.stop();
-  if(luck)v==='trades'&&sub==='luck'?luck.start():luck.stop();
+  if(luck)v==='trades'&&sub==='luck'?luck.start():luck.stop();if(ng2)v==='commodity'&&sub==='ng2'?ng2.start():ng2.stop();
   if(v==='chart'&&(!market||sub==='index')){const f=$('chartFrame');if(f&&!f.getAttribute('src'))f.setAttribute('src','/chart.html?embed=1')}
   if(v==='crew'&&!crewFrame.getAttribute('src')){crewFrame.src='/crew.html?embed=1';
    crewFrame.onload=()=>{try{const b=crewFrame.contentDocument.body,fit=()=>{const h=Math.ceil(b.getBoundingClientRect().height);if(h&&Math.abs(h-(parseFloat(crewFrame.style.height)||0))>=1)crewFrame.style.height=h+'px'};new ResizeObserver(()=>requestAnimationFrame(fit)).observe(b);fit()}catch(e){crewFrame.style.height='1600px'}}}
