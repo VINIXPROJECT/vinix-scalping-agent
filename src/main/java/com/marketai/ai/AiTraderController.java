@@ -27,6 +27,15 @@ public class AiTraderController {
     @PostMapping("/test")
     public Map<String, Object> test() { return ai.testConnection(); }
 
+    /** Who decides for index trading: OWN, CLAUDE or HYBRID. Risk limits and exits stay the same either way. */
+    @GetMapping("/brain")
+    public Map<String, Object> brain() { return ai.providerStatus(); }
+    @PostMapping("/brain")
+    public Map<String, Object> setBrain(@RequestParam(name = "value") String value) {
+        try { ai.setBrain(value); } catch (IllegalArgumentException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); } catch (IllegalStateException e) { throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage()); }
+        return brain();
+    }
+
     /** LIVE needs confirm=LIVE, and (only when ai.trader.require-proof is on) at least one part (judging or own ideas) proven in shadow. */
     @PostMapping("/mode")
     public Map<String, Object> mode(@RequestParam(name = "value") String value, @RequestParam(name = "confirm", defaultValue = "") String confirm) {

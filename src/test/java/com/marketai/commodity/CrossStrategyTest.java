@@ -58,7 +58,7 @@ class CrossStrategyTest {
     }
 
     @Test void theBuyOnlyRulesNeverSellForAnyOfTheFour() {
-        var k = new CommodityConfig(); assertEquals(CrossStrategy.BOTH, k.strategy); assertTrue(k.knownStrategy()); k.strategy = CrossStrategy.ID; assertTrue(k.knownStrategy()); assertEquals(4, CommoditySpec.ALL.size());
+        var k = new CommodityConfig(); assertEquals(CrossStrategy.REGIME, k.strategy); assertTrue(k.knownStrategy()); k.strategy = CrossStrategy.ID; assertTrue(k.knownStrategy()); assertEquals(4, CommoditySpec.ALL.size());
         for (var c : CommoditySpec.ALL) {
             double base = Map.of("NATGAS", 300.0, "GOLD", 140_000.0, "ZINC", 300.0, "CRUDE", 5000.0).get(c.id()), unit = c.tick(); var s = new Series(bars(unit, base, CROSS, STRONG), 50); int i = s.n - 1;
             var d = CrossStrategy.look(k.strategy, s, i, 1, k, c); assertEquals(READY, d.state(), c.id() + ": " + d.text()); assertEquals(s.c[i - 1], d.stop(), c.tick()); assertEquals(NONE, CrossStrategy.look(k.strategy, s, i, -1, k, c).state());
@@ -128,7 +128,7 @@ class CrossStrategyTest {
         assertTrue(sold > 0 && bought > 0, sold + " sold, " + bought + " bought");
     }
     @Test void theStopIsBehindTheLine() {
-        var k = new CommodityConfig(); int buys = 0, sells = 0; assertEquals("commodity-v5", CrossStrategy.version(k.strategy)); assertEquals("commodity-v4", CrossStrategy.version(CrossStrategy.CLOSE)); assertEquals("commodity-v3", CrossStrategy.version(CrossStrategy.ID));
+        var k = new CommodityConfig(); int buys = 0, sells = 0; assertEquals("commodity-v6", CrossStrategy.version(k.strategy)); assertEquals("commodity-v5", CrossStrategy.version(CrossStrategy.BOTH)); assertEquals("commodity-v4", CrossStrategy.version(CrossStrategy.CLOSE)); assertEquals("commodity-v3", CrossStrategy.version(CrossStrategy.ID));
         for (long seed = 1; seed <= 12; seed++) {
             var s = new Series(CommodityTest.days(seed, 12, 5000, 1), 50);
             for (int i = 0; i < s.n; i++) for (int side : new int[]{1, -1}) {
@@ -165,6 +165,6 @@ class CrossStrategyTest {
     @Test void theHistoryTestComparesAllRules() {
         var k = new CommodityConfig(); k.maxRisk = 6000; k.dailyLoss = 20_000; var inv = new InventoryWatch(k, u -> ""); var rows = new ArrayList<CommodityBacktest.Row>(); int n = 0;
         for (long seed = 1; seed <= 6; seed++) for (var rule : CrossStrategy.RULES) { var r = CommodityBacktest.run(rule, CRUDE, 5, CommodityTest.days(seed, 20, 5000, 1), k, inv); assertEquals(r.signals(), r.refused() + r.stats().trades()); rows.add(r); if (rule.equals(CrossStrategy.ID)) n += r.stats().trades(); }
-        assertTrue(n > 0); var t = CommodityBacktest.totals(rows, CrossStrategy.BOTH_NAME); assertEquals(4, t.size()); assertTrue(t.get(0).inUse()); assertFalse(t.get(1).inUse() || t.get(2).inUse() || t.get(3).inUse()); assertEquals(CrossStrategy.CLOSE_NAME, t.get(1).rules()); assertEquals(CrossStrategy.NAME, t.get(2).rules()); assertEquals(n, t.get(2).trades()); assertTrue(t.get(1).trades() > n, "sells come on top"); assertTrue(t.get(0).trades() > 0);
+        assertTrue(n > 0); var t = CommodityBacktest.totals(rows, CrossStrategy.BOTH_NAME); assertEquals(5, t.size()); assertEquals(CrossStrategy.REGIME_NAME, t.get(0).rules()); assertTrue(t.get(1).inUse()); assertFalse(t.get(0).inUse() || t.get(2).inUse() || t.get(3).inUse() || t.get(4).inUse()); assertEquals(CrossStrategy.CLOSE_NAME, t.get(2).rules()); assertEquals(CrossStrategy.NAME, t.get(3).rules()); assertEquals(n, t.get(3).trades()); assertTrue(t.get(2).trades() > n, "sells come on top"); assertTrue(t.get(1).trades() > 0); assertTrue(t.get(0).trades() <= t.get(1).trades(), "the market type filter only takes trades away");
     }
 }

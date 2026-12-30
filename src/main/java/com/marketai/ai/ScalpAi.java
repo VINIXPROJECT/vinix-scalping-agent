@@ -61,7 +61,7 @@ public class ScalpAi {
     private final long minOptionVolume;
 
     private LocalDate day = LocalDate.MIN;
-    private int callsToday, takenToday;
+    private int callsToday, localLooks, takenToday;
     /** Puts are allowed (paper only): the AI may buy a put when the index is falling. */
     @org.springframework.beans.factory.annotation.Value("${ai.scalper.puts:true}") private boolean puts = true;
     /** The AI may buy a call on a reclaim: a failed breakdown below the 20-minute low that price has taken back (paper evidence). */
@@ -120,7 +120,7 @@ public class ScalpAi {
 
     private void rollDay(Instant now) {
         LocalDate d = now.atZone(IST).toLocalDate();
-        if (!d.equals(day)) { day = d; callsToday = 0; takenToday = 0; lastCall.clear(); taken.clear(); }
+        if (!d.equals(day)) { day = d; callsToday = 0; localLooks=0; takenToday = 0; lastCall.clear(); taken.clear(); }
     }
 
     /** True when the AI may be asked about this underlying now: switched on, under the day's call cap, and past the cooldown. */
@@ -154,7 +154,7 @@ public class ScalpAi {
         return mayCall(key, now) && callsToday < allowance(maxCallsPerDay, t.getHour() * 60 + t.getMinute(), latestEntryMinute, event);
     }
 
-    public synchronized void recordCall(String key, Instant now) { rollDay(now); callsToday++; lastCall.put(key, now); }
+    public synchronized void recordCall(String key, Instant now) { rollDay(now); if(ai == null || !ai.local()) {callsToday++; lastCall.put(key, now); } else localLooks++; }
 
     /** True while this underlying is under its trades-per-day limit. */
     public synchronized boolean mayTake(String key, Instant now) {
@@ -183,7 +183,7 @@ public class ScalpAi {
     /** A short line for the Crew page. */
     public synchronized String line() {
         if (!enabled) return "";
-        return " AI scalper (" + (puts ? "calls and puts" : "calls") + " on NIFTY, BANKNIFTY, SENSEX): " + callsToday + (ai != null && ai.local() ? "" : " of " + maxCallsPerDay) + " looks, " + takenToday + " trades taken today" + (lastLine.isEmpty() ? "." : "; " + lastLine);
+        return " AI scalper (" + (puts ? "calls and puts" : "calls") + " on NIFTY, BANKNIFTY, SENSEX): " + (ai!=null&&ai.local()?localLooks:callsToday) + (ai != null && ai.local() ? "" : " of " + maxCallsPerDay) + " looks, " + takenToday + " trades taken today" + (lastLine.isEmpty() ? "." : "; " + lastLine);
     }
 
     /** Null when the AI gave no usable answer (the caller treats that as a skip). */
@@ -194,21 +194,22 @@ public class ScalpAi {
     private java.time.LocalDate comparisonDay; private int comparisonCount;
     private final java.util.concurrent.ExecutorService comparisonPool=java.util.concurrent.Executors.newSingleThreadExecutor(r->{var t=new Thread(r,"claude-comparison");t.setDaemon(true);return t;});
     private synchronized void compareAsync(Map<String,Object> data,Decision local){
-        if(!comparisonEnabled)return;
+        if(!comparisonEnabled&&!(ai!=null&&ai.hybrid()))return;
         var day=java.time.LocalDate.now(IST);if(!day.equals(comparisonDay)){comparisonDay=day;comparisonCount=0;}if(comparisonCount>=3)return;comparisonCount++;
         String lookId=String.valueOf(data.remove("lookId"));
-        comparisonPool.submit(()->{try{var remote=parse(ai.compareScalp("Evaluate this scalp snapshot independently. Return JSON decision BUY_CALL, BUY_PUT or SKIP, confidence, optionId, stop, target, timeStopMinutes and reason. Never place orders.",data));
-            var sink=comparison; if(sink!=null) sink.accept(lookId,remote);
+        long generation=ai.brainChanges();comparisonPool.submit(()->{try{if(generation!=ai.brainChanges()||!ai.hybrid())return;var remote=parse(ai.compareScalp("Evaluate this scalp snapshot independently. Return JSON decision BUY_CALL, BUY_PUT or SKIP, confidence, optionId, stop, target, timeStopMinutes and reason. Never place orders.",data));
+            var sink=comparison; if(sink!=null&&generation==ai.brainChanges()&&ai.hybrid()) sink.accept(lookId,remote);
             ai.log("SCALP_COMPARE",String.valueOf(data.get("symbol")),"Shadow comparison", "local="+local.take()+"/"+local.optionId()+" remote="+(remote==null?"NO_ANSWER":remote.take()+"/"+remote.optionId()));
         }catch(Exception e){ai.log("SCALP_COMPARE","-","Error",e.getClass().getSimpleName());}});
     }
     public Decision decide(Map<String, Object> data) { return decide(data,null); }
     public Decision decide(Map<String,Object> data, LocalAgents.Observer observer) {
-        if (ai != null && ai.local()) {
-            var local=LocalAgents.scalp(data,puts,LocalRules.NOW,observer);
-            if(ai.hybrid()){var copy=new LinkedHashMap<String,Object>(data);copy.remove("localFacts");compareAsync(copy,local);}
-            return local;
-        }
+        return LocalAgents.scalp(data,puts,LocalRules.NOW,observer);
+    }
+    /** Only the main paper desk may submit an approved, identified opportunity to the paid provider. */
+    public Decision decideMainPaper(Map<String,Object> data, LocalAgents.Observer observer,String opportunity) {
+        if(ai==null||ai.local())return decide(data,observer);
+        if(opportunity==null||opportunity.isBlank()||!data.containsKey("approvedLocalCandidate"))return null;
         data = new LinkedHashMap<>(data); data.remove("localFacts"); // what the model is sent stays as it was
         String task = """
                 You are an intraday SCALPER for NIFTY, BANKNIFTY and SENSEX options. You can BUY_CALL (you expect the index to rise over the next 5-20 minutes), """ + (puts ? """
@@ -268,8 +269,11 @@ public class ScalpAi {
                 """) + """
                 confidence 0..1 is your honest chance that the target comes before the stop.
                 Schema: {"decision":"BUY_CALL"|"BUY_PUT"|"WAIT_CALL"|"WAIT_PUT"|"SKIP","confidence":0..1,"optionId":"<id>"|null,"stop":number|null,"target":number|null,"timeStopMinutes":int|null,"reason":"<=45 words","setup":"RECLAIM"|"REJECTION"|null,"family":"BREAKOUT"|"PULLBACK"|"RETEST"|"RANGE"|null,"waitLevel":number|null,"waitMinutes":int|null,"skipCode":"one of SIDEWAYS|FAILED_BREAKDOWN|FAILED_BREAKOUT|EXTENDED|LATE|AGAINST_TREND|NO_CONFIRMATION|LOW_ROOM|PREMIUM_NOT_CONFIRMING|OTHER, the main reason when decision is SKIP, else null"}""";
-        JsonNode r = ai.crewCall(task, data, 900, ClaudeApi.Job.SCALPER);
-        return parse(r);
+        task += "\nThe approvedLocalCandidate passed deterministic paper preflight. You may SKIP; any proposed trade must match that candidate's option and direction. Order-block evidence is observational only. Confidence is a subjective estimate, not a calibrated probability.";
+        JsonNode r = ai.paperScalp(task, data, opportunity);
+        if(r==null||!r.path("confidence").isNumber()||!Double.isFinite(r.path("confidence").asDouble())||r.path("confidence").asDouble()<0||r.path("confidence").asDouble()>1||!Set.of("BUY_CALL","BUY_PUT","SKIP","WAIT_CALL","WAIT_PUT").contains(r.path("decision").asText()))return null;
+        var d=parse(r);if(d!=null&&d.take()&&data.get("approvedLocalCandidate") instanceof Map<?,?> approved&&(!java.util.Objects.equals(d.optionId(),approved.get("optionId"))||!java.util.Objects.equals(d.put()?"PE":"CE",approved.get("direction"))))return null;
+        return d;
     }
 
     /** Reason codes for a skip, so the dashboard can count them. */

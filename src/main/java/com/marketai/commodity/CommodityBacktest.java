@@ -38,7 +38,7 @@ public class CommodityBacktest {
     }
     static Row run(CommoditySpec s, int frame, List<Ohlcv> bars, CommodityConfig k, InventoryWatch inventory) { return run(k.strategy, s, frame, bars, k, inventory); }
     static Row run(String rule, CommoditySpec s, int frame, List<Ohlcv> bars, CommodityConfig k, InventoryWatch inventory) {
-        var z = new Series(bars, k.ema); var trades = new ArrayList<PaperTrade>(); var signals = new HashMap<String, List<String>>(); var used = new HashSet<String>(); PaperTrade t = null; var close = closes(bars, frame);
+        var z = new Series(bars, k.ema); var tech = CrossStrategy.regime(rule) ? new Tech(bars, frame, 30, k.ema) : null; var trades = new ArrayList<PaperTrade>(); var signals = new HashMap<String, List<String>>(); var used = new HashSet<String>(); PaperTrade t = null; var close = closes(bars, frame);
         for (int i = 0; i < z.n; i++) {
             var day = z.at[i].atZone(MarketHours.IST).toLocalDate(); var end = z.at[i].plusSeconds(60L * frame); var shut = close.get(day);
             if (t != null) {
@@ -49,7 +49,7 @@ public class CommodityBacktest {
             }
             if (i + 1 >= z.n || !z.at[i + 1].atZone(MarketHours.IST).toLocalDate().equals(day)) continue;
             for (int side : new int[]{1, -1}) {
-                var d = CrossStrategy.look(rule, z, i, side, k, s); if (d.state() != EmaFibStrategy.State.READY && d.state() != EmaFibStrategy.State.REFUSED) continue; var key = side + "|" + d.crossAt(); if (used.contains(key)) continue;
+                var d = CrossStrategy.look(rule, z, i, side, k, s); if (tech != null) d = RegimeGate.apply(d, RegimeGate.check(tech, i, side, k.regimePolicy(), k.adx(s.id()), null)); if (d.state() != EmaFibStrategy.State.READY && d.state() != EmaFibStrategy.State.REFUSED) continue; var key = side + "|" + d.crossAt(); if (used.contains(key)) continue;
                 var c = new ArrayList<>(d.checks()); var from = z.at[firstOfDay(z, i, day)].plusSeconds(60L * k.skipOpenMinutes); var to = shut.minusSeconds(60L * k.lastEntryBeforeClose);
                 c.add(Check.of("Trading hours", !end.isBefore(from) && end.isBefore(to), "")); c.add(inventory.window(s.inventory(), end)); c.add(MarketHours.filter(z, i, end, k));
                 double entry = z.o[i + 1] + side * k.slippageTicks * s.tick(); entry = side > 0 ? s.up(entry) : s.down(entry); double target = EmaFibStrategy.target(entry, d.stop(), side, k, s);

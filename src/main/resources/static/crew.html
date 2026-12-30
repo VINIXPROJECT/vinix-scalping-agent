@@ -50,7 +50,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 
 #agentIntelBody .intelScroll{overflow-x:auto;margin:12px 0 20px}#agentIntelBody table{width:100%;border-collapse:collapse;font-size:13px;min-width:620px}#agentIntelBody th,#agentIntelBody td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid var(--rule)}#agentIntelBody th{color:var(--dim);font-weight:600}#agentIntelBody details{border-bottom:1px solid var(--rule);padding:9px 0}#agentIntelBody summary{cursor:pointer}#agentIntelBody .intelEvidence{max-width:950px;overflow-wrap:anywhere}#agentIntelBody h3{margin-top:16px}
 </style>
-<link rel="stylesheet" href="/vinix.css"><link rel="stylesheet" href="/depth.css"><script src="/depth.js" defer></script><meta name="theme-color" content="#0d2145">
+<link rel="stylesheet" href="/vinix.css"><link rel="stylesheet" href="/depth.css"><script src="/depth.js" defer></script><script src="/provider-switches.js" defer></script><meta name="theme-color" content="#0d2145">
 <script>(()=>{const f=window.fetch;window.fetch=async(...a)=>{const r=await f(...a);if(r.status===401){try{const j=await r.clone().json();if(j&&j.loginRequired)location.replace('/login.html?next='+encodeURIComponent(location.pathname))}catch(e){}}return r}})();</script></head><body>
 <header class="topbar"><div class="wrap">
  <div class="brand"><strong>VINIX Crew</strong><span>What your own agents and the Claude agents are doing now</span></div>
@@ -110,6 +110,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
  </div>
 </main>
 <script src="/crew3d.js"></script>
+<section class="panel" aria-label="Independent decision providers"><div data-provider-market="index"></div><div data-provider-market="commodity"></div></section>
 <script src="/own.js"></script>
 <script src="/agent-intelligence.js"></script>
 <script>

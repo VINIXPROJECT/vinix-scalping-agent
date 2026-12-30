@@ -56,9 +56,16 @@ final class CommodityPortfolio {
         // Stop proximity is a proxy for the failed zone, not an invented support/resistance ID. Do not compare prices across rolled contracts.
         var failed=prior.stream().filter(t->known(t)&&t.netInr<0&&Objects.equals(contract,t.contractKey)&&t.exitReason!=null&&t.exitReason.toLowerCase(Locale.ROOT).contains("stop")&&t.closedAt.atZone(MarketHours.IST).toLocalDate().equals(now.atZone(MarketHours.IST).toLocalDate())).findFirst().orElse(null);
         boolean fresh=failed==null||origin!=null&&origin.isAfter(failed.closedAt)&&positive(atr)&&Math.abs(stop-failed.initialStop)>k.portfolioInvalidationAtr*atr;
-        checks.add(Check.of("Portfolio fresh setup",fresh,failed==null?"No failed same-side zone today":"New cross must postdate "+failed.closedAt+" and stop must differ from "+failed.initialStop+" by more than "+k.portfolioInvalidationAtr+" ATR"));
+        // A stopped trade in either direction ends the old setup: the next one must start from a cross after that stop.
+        var anyStop=all.stream().filter(t->!t.open()&&t.closedAt!=null&&!t.closedAt.isAfter(now)&&s.id().equals(t.commodity)&&known(t)&&t.netInr<0&&t.exitReason!=null&&t.exitReason.toLowerCase(Locale.ROOT).contains("stop")&&t.closedAt.atZone(MarketHours.IST).toLocalDate().equals(now.atZone(MarketHours.IST).toLocalDate())).map(t->t.closedAt).max(Comparator.naturalOrder()).orElse(null);
+        fresh=fresh&&(anyStop==null||origin!=null&&origin.isAfter(anyStop));
+        int lost=lossesToday(all,s.id(),now);
+        checks.add(Check.of("Commodity losses today",lost<k.dailyLossesEach,lost+" of "+k.dailyLossesEach+" losing trades in "+s.name()+" today, buys and sells together"+(lost>=k.dailyLossesEach?"; no new entry here until the next trading day":"")));
+        checks.add(Check.of("Portfolio fresh setup",fresh,anyStop!=null&&(origin==null||!origin.isAfter(anyStop))?"The cross must come after the last stop in "+s.name()+" at "+anyStop:failed==null?"No failed same-side zone today":"New cross must postdate "+failed.closedAt+" and stop must differ from "+failed.initialStop+" by more than "+k.portfolioInvalidationAtr+" ATR"));
         return new Admission(List.copyOf(checks),margin,source);
     }
+    /** Finished losing trades of one commodity on today's trading day, both directions. Counted from the saved trades, so it survives a restart and starts again the next day. */
+    static int lossesToday(List<PaperTrade> all,String id,Instant now){var day=now.atZone(MarketHours.IST).toLocalDate();return (int)all.stream().filter(t->id.equals(t.commodity)&&!t.open()&&t.closedAt!=null&&!t.closedAt.isAfter(now)&&t.closedAt.atZone(MarketHours.IST).toLocalDate().equals(day)&&(t.netInr==null||!Double.isFinite(t.netInr)||t.netInr<0)).count();}
     /** Depth has only the quote request timestamp in this feed, not an independent exchange timestamp. Both sides must be executable. */
     static CommodityBroker.Fill fill(CommoditySpec s,CommodityConfig k,int side,CommodityBroker.Quote q,Depth.Unit unit,Instant now){
         if(k.portfolioQuoteSeconds<=0||!finite(k.portfolioMaxDepthTicks)||k.portfolioMaxDepthTicks<0||!finite(k.slippageTicks)||k.slippageTicks<0||q==null||!q.fresh(now,CommodityBroker.TRADED_WITHIN)||Duration.between(q.seenAt(),now).getSeconds()>=k.portfolioQuoteSeconds)return new CommodityBroker.Fill(null,"Final quote missing or stale");

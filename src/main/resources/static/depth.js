@@ -169,11 +169,12 @@
  rail.append(dots,helpBtn);
 
  const title=el('h1',null,'Today'),modeBtn=el('button','modebadge','Checking mode…'),exit=el('button','exitbtn','Emergency exit');
+ const brainSw=el('div','brainsw');brainSw.dataset.providerMarket='index';
  modeBtn.type=exit.type='button';modeBtn.onclick=()=>go('settings','mode');exit.onclick=()=>window.emergencyExit&&emergencyExit();
  exit.title='Ask Upstox to close the agent\'s positions and stop new buys';
  const pend=el('button','pendbar');pend.type='button';pend.hidden=true;pend.onclick=()=>go('today');
  const offline=el('p','offline','The app is not answering. Check that it is still running in IntelliJ.');offline.hidden=true;
- body.append(el('header','head',title,el('div','headright',board?board.bell:null,modeBtn,exit)),pend,offline);
+ body.append(el('header','head',title,el('div','headright',board?board.bell:null,brainSw,modeBtn,exit)),pend,offline);
  if($('emergencyResult'))body.append($('emergencyResult'));
  if($('error'))body.append($('error'));
  body.append(...Object.values(viewEls));

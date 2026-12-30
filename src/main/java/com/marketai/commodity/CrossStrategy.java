@@ -7,12 +7,15 @@ import java.util.*;
  * the line, confirmed by a bearish pattern or by a return to the crossing price that turned down again. It never trades on the crossing candle itself. Momentum, volume and Fibonacci are not
  * asked for. Finished candles only. Pure.
  * ema-cross-both (in use since 30 Dec 2026) buys and sells, with the stop on the other side of the 50 EMA: a little below the line for a buy, a little above it for a sell.
+ * ema-cross-regime (commodity-v6, the main desk's default since 30 Dec 2026 evening) is ema-cross-both with the Market type agent as a required check: a buy only in a
+ * confirmed up trend, a sell only in a confirmed down trend (RegimeGate). Entry, stop and target are exactly those of ema-cross-both, so the two can be compared fairly.
  * Kept as they were, to compare and to go back to: ema-cross-both-close (the stop is the close of the crossing candle) and ema-cross (the same stop, buy only).
  */
 public final class CrossStrategy {
     public static final String ID = "ema-cross", NAME = "50 EMA cross, buy only", VERSION = "commodity-v3";
     public static final String BOTH = "ema-cross-both", BOTH_NAME = "50 EMA cross, buy and sell", BOTH_VERSION = "commodity-v5";
     public static final String CLOSE = "ema-cross-both-close", CLOSE_NAME = "50 EMA cross, buy and sell, stop at the crossing price", CLOSE_VERSION = "commodity-v4";
+    public static final String REGIME = "ema-cross-regime", REGIME_NAME = "50 EMA cross, buy and sell, only with the market type", REGIME_VERSION = "commodity-v6";
     private CrossStrategy() { }
 
     /** The first version of the stop: the close of the crossing candle. The strategy lab reads this one too. */
@@ -70,13 +73,15 @@ public final class CrossStrategy {
 
     /* ---------- which rule is in use ---------- */
     static boolean cross(String rule) { return !EmaFibStrategy.ID.equals(rule); }
-    static boolean buyOnly(String rule) { return cross(rule) && !BOTH.equals(rule) && !CLOSE.equals(rule); }
+    static boolean buyOnly(String rule) { return cross(rule) && !BOTH.equals(rule) && !CLOSE.equals(rule) && !REGIME.equals(rule); }
+    /** Does the Market type agent have to agree? */
+    static boolean regime(String rule) { return REGIME.equals(rule); }
     /** Is the stop behind the 50 EMA? */
-    static boolean line(String rule) { return BOTH.equals(rule); }
+    static boolean line(String rule) { return BOTH.equals(rule) || REGIME.equals(rule); }
     /** All sets of rules, the one of now first. */
-    static final List<String> RULES = List.of(BOTH, CLOSE, ID, EmaFibStrategy.ID);
-    static String name(String rule) { return !cross(rule) ? EmaFibStrategy.NAME : buyOnly(rule) ? NAME : line(rule) ? BOTH_NAME : CLOSE_NAME; }
-    static String version(String rule) { return !cross(rule) ? EmaFibStrategy.VERSION : buyOnly(rule) ? VERSION : line(rule) ? BOTH_VERSION : CLOSE_VERSION; }
+    static final List<String> RULES = List.of(REGIME, BOTH, CLOSE, ID, EmaFibStrategy.ID);
+    static String name(String rule) { return !cross(rule) ? EmaFibStrategy.NAME : buyOnly(rule) ? NAME : regime(rule) ? REGIME_NAME : line(rule) ? BOTH_NAME : CLOSE_NAME; }
+    static String version(String rule) { return !cross(rule) ? EmaFibStrategy.VERSION : buyOnly(rule) ? VERSION : regime(rule) ? REGIME_VERSION : line(rule) ? BOTH_VERSION : CLOSE_VERSION; }
     static EmaFibStrategy.Decision look(String rule, Series s, int i, int side, CommodityConfig k, CommoditySpec spec) { return side < 0 && buyOnly(rule) ? none(side, s, i, "This strategy only buys, so there is no sell signal") : cross(rule) ? look(s, i, side, k, spec, line(rule)) : EmaFibStrategy.look(s, i, side, k, spec); }
     static List<Check> fillChecks(String rule, EmaFibStrategy.Decision d, double entry, double target, CommodityConfig k) { return cross(rule) ? fillChecks(d, entry, k, line(rule)) : EmaFibStrategy.fillChecks(d, entry, target, k); }
 }

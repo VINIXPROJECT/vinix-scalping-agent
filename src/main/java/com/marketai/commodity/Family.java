@@ -7,7 +7,8 @@ import static com.marketai.commodity.Regime.*;
 
 /** The strategy families. Each looks at a buy; a sell is the same rule in the mirrored market. A family only proposes: hours, risk and the order are checked elsewhere, the same for all. */
 public enum Family {
-    EMA50_CROSS("ema50-cross", "50 EMA cross (first version)", true, EnumSet.allOf(Regime.class)),
+    // A plan with regime=on now really limits the cross to its trend; the baseline plans have regime off and stay unrestricted for research.
+    EMA50_CROSS("ema50-cross", "50 EMA cross (first version)", true, EnumSet.of(TREND_UP)),
     EMA_FIB("ema-fib", "50 EMA with Fibonacci (first version)", true, EnumSet.allOf(Regime.class)),
     EMA20_PULLBACK("ema20-pullback", "Pullback to the 20 EMA", false, EnumSet.of(TREND_UP, BREAKOUT_TRANSITION)),
     VWAP("vwap", "VWAP won back or defended", false, EnumSet.of(TREND_UP, BREAKOUT_TRANSITION, SIDEWAYS)),

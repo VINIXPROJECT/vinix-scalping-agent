@@ -97,29 +97,13 @@ public class CrewBrain {
     /** Asks the AI for the brief. Call outside any lock: it waits for the network. */
     public Brief refreshBrief(List<Map<String, Object>> snapshot, Map<String, List<String>> headlines, Map<String, String> rules, Instant now) {
         if (!briefWanted() || snapshot == null || snapshot.isEmpty()) return brief;
-        var known = new LinkedHashSet<String>();
-        for (var m : snapshot) known.add(String.valueOf(m.get("symbol")));
-        var data = new LinkedHashMap<String, Object>();
-        data.put("watched", snapshot); data.put("headlines", headlines); data.put("approvedRuleToday", rules);
-        String task = """
-                You are two members of a small trading crew. The rules already found trades; you may only make the crew MORE careful, never less.
-                Scout: from the candles and the headlines given, name up to 6 watched underlyings to WATCH OUT for today (a big gap, a headline event
-                such as results or a policy decision, or an unusual move that the rules cannot see).
-                Strategist: from approvedRuleToday and the day's picture (trend or chop, gap, volatility), name up to 6 underlyings whose approved rule should SIT OUT today
-                because the day does not suit that rule.
-                Use only the symbols and facts given. Never invent news. If nothing worries you, return empty lists: doing nothing is a fine answer.
-                Schema: {"summary":"<=40 words","watchOut":[{"symbol":"<as given>","why":"<=20 words"}],"sitOut":[{"symbol":"<as given>","why":"<=20 words"}]}""";
-        if(ai.local()){
             var watch=new ArrayList<Note>(); var sit=new ArrayList<Note>();
             for(var m:snapshot){String sym=String.valueOf(m.get("symbol")); double gap=LocalAgents.n(m,"gapPct"), atr=LocalAgents.n(m,"atr5"), e9=LocalAgents.n(m,"ema9_5m"), e20=LocalAgents.n(m,"ema20_5m");
                 if(Math.abs(gap)>=1 && watch.size()<MAX_NOTES)watch.add(new Note(sym,"Local scout: large opening gap"));
                 if(atr>0 && Math.abs(e9-e20)<0.2*atr && sit.size()<MAX_NOTES)sit.add(new Note(sym,"Local strategist: weak trend separation"));
             }
             brief=new Brief(now,"Local numerical scan; headlines not interpreted",List.copyOf(watch),List.copyOf(sit));return brief;
-        }
-        var parsed = parseBrief(ai.crewCall(task, data, 900, ClaudeApi.Job.JUDGE), known, now);
-        if (parsed != null) brief = parsed;
-        return brief;
+
     }
 
     /** Validates the AI's answer: only known symbols, at most MAX_NOTES each, short text. null when the answer is unusable. */
@@ -159,16 +143,7 @@ public class CrewBrain {
         String set = String.join(",", syms);
         if (set.equals(lastPickSet) && Duration.between(lastPickAt, now).compareTo(HUNT_COOLDOWN) < 0) return lastPick;
         lastPickSet = set; lastPickAt = now;
-        var data = new LinkedHashMap<String, Object>();
-        data.put("readySetups", candidates);
-        String task = """
-                You are the Hunter on a small trading crew. Several rule setups are ready at the same moment and the crew can only act on one at a time.
-                All of them already passed the rules. Pick the ONE to look at first: the cleanest picture, the best room to the target, the least crowded with the others.
-                You cannot add a trade, change a stop or a target, or make a trade bigger. Use only the facts given.
-                Schema: {"pick":"<symbol as given>","reason":"<=30 words"}""";
-        if(ai.local()){var best=candidates.stream().filter(c->Double.isFinite(LocalAgents.hunterScore(c))).max(Comparator.comparingDouble(LocalAgents::hunterScore));lastPick=best.map(c->new Pick(String.valueOf(c.get("symbol")),"Local hunter: premium reward/risk and signal strength",now)).orElse(null);return lastPick;}
-        lastPick = parsePick(ai.crewCall(task, data, 400, ClaudeApi.Job.WATCH), candidates, now);
-        return lastPick;
+        var best=candidates.stream().filter(c->Double.isFinite(LocalAgents.hunterScore(c))).max(Comparator.comparingDouble(LocalAgents::hunterScore));lastPick=best.map(c->new Pick(String.valueOf(c.get("symbol")),"Local hunter: premium reward/risk and signal strength",now)).orElse(null);return lastPick;
     }
 
     static Pick parsePick(JsonNode r, List<Map<String, Object>> candidates, Instant now) {
@@ -183,13 +158,12 @@ public class CrewBrain {
     // ------------------------------------------------------------------ may the advice change a trade?
     /** Follow this skip ("Scout: ..." or "Strategist: ...")? paperOnly = no real order can go out. */
     public boolean followSkip(String why, List<ShadowTracker.Shadow> closed, boolean paperOnly) {
-        if (why == null || !active() || ai.local()) return false;
-        return skipActs(mode, requireProof, paperOnly, () -> AgentScore.of(why.startsWith("Scout") ? AgentScore.SCOUT : AgentScore.STRATEGIST, closed).state());
+        return false; // local crew advice is observational in either provider mode
     }
 
     /** Look at the Hunter's pick first? */
     public boolean followPick(List<ShadowTracker.Shadow> closed, boolean paperOnly) {
-        return active() && !ai.local() && pickActs(mode, requireProof, paperOnly, () -> AgentScore.of(AgentScore.HUNTER, closed).state());
+        return false; // no provider-dependent research actions
     }
 
     /** A skip drops a trade, so it needs proof on paper too. */

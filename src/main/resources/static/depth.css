@@ -214,3 +214,11 @@ html.vx .found{margin:4px 0 0;padding-left:20px;max-width:75ch;line-height:1.55}
 @media(max-width:900px){.ownRow{grid-template-columns:1fr;gap:10px}.ownIdx b{display:inline;margin-right:10px}.ownText{min-height:0}}
 @media(max-width:560px){.teams button{flex:1;min-width:0}.ownTrack li{font-size:11px}}
 @media(min-width:900px){#ownLane{grid-template-columns:repeat(3,1fr)}#ownLane .agent.own{min-height:180px}}
+
+/* who decides: your own agents or Claude */
+.brainsw{display:inline-flex;align-items:center;gap:0;border:1px solid var(--line,#cfd6e4);border-radius:10px;background:#fff;overflow:hidden}
+.brainsw .brainlbl{padding:0 10px;font-size:13px;color:var(--muted,#5b6478)}
+.brainsw button{border:0;border-left:1px solid var(--line,#cfd6e4);border-radius:0;background:transparent;padding:8px 12px;font-weight:600;box-shadow:none;cursor:pointer}
+.brainsw button[aria-pressed=true]{background:#1f4fd1;color:#fff}
+.brainsw button:disabled{opacity:.5;cursor:not-allowed}
+.brainsw button:focus-visible{outline:2px solid #1f4fd1;outline-offset:-2px}

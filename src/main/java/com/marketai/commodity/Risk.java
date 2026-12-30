@@ -27,8 +27,9 @@ public final class Risk {
         l.add(Check.of("Loss at the stop", loss <= limit, inr(loss) + " for one lot, limit " + inr(limit)));
         double netReward = reward * s.perPoint() - directionalCosts(s, k, side, entry, target);
         l.add(Check.of("Net reward against risk", loss > 0 && netReward / loss >= minNetR, String.format(Locale.ROOT, "%.2f net R (minimum %.2f)", netReward / loss, minNetR)));
-        double share = risk > 0 ? cost / (risk * s.perPoint()) : 9;
-        l.add(Check.of("Costs", share <= k.maxCostShare, inr(cost) + String.format(Locale.ROOT, ", %.0f%% of the risk (limit %.0f%%)", share * 100, k.maxCostShare * 100)));
+        // All-in: brokerage and taxes plus the expected slippage at the stop. The spread is not added again: the entry price is already the buyer's or seller's price.
+        double slip = k.slippageTicks * s.tick() * s.perPoint(), allIn = cost + slip, share = risk > 0 ? allIn / (risk * s.perPoint()) : 9;
+        l.add(Check.of("Costs", share <= k.maxCostShare, inr(cost) + " charges and " + inr(slip) + " expected slippage at the stop" + String.format(Locale.ROOT, ", %.0f%% of the risk (limit %.0f%%)", share * 100, k.maxCostShare * 100)));
         return l;
     }
 

@@ -14,8 +14,12 @@ public class CommodityConfig {
     public String mode = "paper";
     public int frame = 5;                      // minutes per candle: 5 or 15
 
-    /* which rules: "ema-cross-both" (buy and sell, stop behind the 50 EMA, see CrossStrategy), "ema-cross-both-close" (stop at the crossing price), "ema-cross" (that stop, buy only) or "ema-fib" (the oldest) */
-    public String strategy = CrossStrategy.BOTH;
+    /* which rules: "ema-cross-regime" (ema-cross-both, only when the Market type agent agrees), "ema-cross-both" (buy and sell, stop behind the 50 EMA, see CrossStrategy), "ema-cross-both-close" (stop at the crossing price), "ema-cross" (that stop, buy only) or "ema-fib" (the oldest) */
+    public String strategy = CrossStrategy.REGIME;
+    /* the Market type agent for ema-cross-regime: a buy needs a confirmed up trend, a sell a confirmed down trend. Breaking out and very jumpy markets are refused unless allowed here. */
+    public boolean regimeBreakout = false, regimeJumpy = false;
+    /** ADX a trend needs, per commodity; read from commodity.lab.<id>.adx-trend so the desk and the lab use one number. */
+    public Map<String, Double> adxTrend = defaultsAdx();
     public int crossWait = 12;                 // candles after the cross in which the confirmation must come
     public double crossMinStopAtr = 0.3;       // closer to the entry than this is no real stop
 
@@ -39,6 +43,8 @@ public class CommodityConfig {
     public int maxTradesPerDay = 6, maxTradesEach = 3, coolOffMinutes = 30;
     /* Main paper portfolio, independent from the lab and never a real order. */
     public double portfolioCapital = 500_000, portfolioOpenRisk = 6_000, portfolioMaxDrawdown = 20_000, portfolioInvalidationAtr = 0.5, portfolioMaxDepthTicks = 2;
+    /** Losing trades per commodity per trading day, buys and sells together; after that no new entry in that commodity until the next trading day. */
+    public int dailyLossesEach = 2;
     public int portfolioMaxPositions = 2, portfolioMaxGroup = 1, portfolioConsecutiveLosses = 2, portfolioCooldownMinutes = 30, portfolioMarkSeconds = 15, portfolioQuoteSeconds = 5;
     /* costs */
     public double brokerage = 20, brokeragePct = 0.05, cttPct = 0.01, exchangePct = 0.0021, stampPct = 0.002, sebiPct = 0.0001, gstPct = 18, slippageTicks = 1, maxSpreadPct = 0.15;
@@ -82,12 +88,17 @@ public class CommodityConfig {
         globalWindow = r.text("global.window", globalWindow); globalBefore = r.whole("global.before-minutes", globalBefore); globalAfter = r.whole("global.after-minutes", globalAfter); globalMaxAtr = r.num("global.max-atr", globalMaxAtr); globalMinVolume = r.num("global.min-volume", globalMinVolume); suddenAtr = r.num("global.sudden-atr", suddenAtr); breakoutVolume = r.num("global.breakout-volume", breakoutVolume);
         buildupBars = Math.max(1, r.whole("buildup.candles", buildupBars)); buildupPriceAtr = r.num("buildup.price-atr", buildupPriceAtr); buildupOiPct = r.num("buildup.oi-pct", buildupOiPct); buildupVolume = r.num("buildup.volume", buildupVolume); buildupAlertMinutes = r.whole("buildup.alert-minutes", buildupAlertMinutes);
         historyDays = Math.min(365, Math.max(10, r.whole("history-test.days", historyDays)));
+        regimeBreakout = r.yes("regime.allow-breakout", regimeBreakout); regimeJumpy = r.yes("regime.allow-high-volatility", regimeJumpy); dailyLossesEach = Math.max(1, r.whole("portfolio.daily-losses-per-commodity", dailyLossesEach));
+        var adx = new HashMap<String, Double>(); for (var s : CommoditySpec.ALL) { double v = r.num("lab." + s.id().toLowerCase(Locale.ROOT) + ".adx-trend", Regime.adxDefault(s.id())); adx.put(s.id(), v >= 10 && v <= 60 ? v : Regime.adxDefault(s.id())); } adxTrend = Map.copyOf(adx);
     }
 
     /** A strategy name that is not known stops new trades; no other strategy is taken in its place. */
     public boolean knownStrategy() { return CrossStrategy.RULES.contains(strategy); }
     public boolean paper() { return "paper".equals(mode); }
     public double riskLimit(String id) { return maxRiskOf.getOrDefault(id, maxRisk); }
+    public double adx(String id) { return adxTrend.getOrDefault(id, Regime.adxDefault(id)); }
+    RegimeGate.Policy regimePolicy() { return RegimeGate.Policy.conservative(regimeBreakout, regimeJumpy); }
+    private static Map<String, Double> defaultsAdx() { var m = new HashMap<String, Double>(); for (var s : CommoditySpec.ALL) m.put(s.id(), Regime.adxDefault(s.id())); return Map.copyOf(m); }
 
     /** A value that cannot be read keeps the default, so a typing mistake never stops the app. */
     private record Reader(Environment env) {

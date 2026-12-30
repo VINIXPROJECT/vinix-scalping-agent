@@ -83,6 +83,7 @@ public class PaperController {
     /** Exact levels from the strategy: premium stop/target, quantity and the underlying levels that decide the exit. */
     public record Plan(String instrument,double stop,double target,int quantity,String setup,String direction,String underlyingKey,String underlyingSymbol,double underlyingEntry,double underlyingStop,double underlyingTarget,Instant timeStop){}
     public double capital(){return limits.capital();}
+    public synchronized boolean remotePaperAllowed(){return !halted&&!liveOrdersOn()&&!Boolean.TRUE.equals(execution.status().get("emergencyHalt"))&&!Boolean.TRUE.equals(dayStop().get("paused"))&&riskAvailable()>0&&freeCapital()>0;}
     /** True while the live-orders switch is on (real Upstox orders). The AI pilot never acts then. */
     public boolean liveOrdersOn(){return Boolean.TRUE.equals(execution.status().get("liveSwitch"));}
     /**

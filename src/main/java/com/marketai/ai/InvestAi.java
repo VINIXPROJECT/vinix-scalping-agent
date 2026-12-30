@@ -49,7 +49,7 @@ public class InvestAi {
                     @Value("${openai.api-key:}") String openaiKey, @Value("${openai.model:gpt-4.1-mini}") String openaiModel,
                     @Value("${invest.max-ai-calls-per-day:40}") int maxCallsPerDay) {
         this.json = json;
-        this.anthropicKey = anthropicKey == null ? "" : anthropicKey.trim(); this.anthropicModel = anthropicModel;
+        this.anthropicKey = ""; this.anthropicModel = anthropicModel; // Claude reserved for main paper trading; separate OpenAI investment configuration unchanged
         this.openaiKey = openaiKey == null ? "" : openaiKey.trim(); this.openaiModel = openaiModel;
         this.maxCallsPerDay = maxCallsPerDay;
     }
@@ -75,42 +75,11 @@ public class InvestAi {
         try {
             String user = "Date: " + LocalDate.now(IST) + (penny ? "\nThis is a PENNY STOCK candidate: the question is whether it could plausibly multiply over 1 to 2 years." : "\nThis is a quality uptrend candidate: the question is whether to invest now for weeks to months.")
                     + "\nScreen data (INR, from daily candles):\n" + json.writeValueAsString(facts);
-            if (!anthropicKey.isEmpty()) {
-                try { return parse(callClaude(user), true); }
-                catch (IllegalStateException e) {
-                    // the answer had no JSON verdict (often cut short after web searches): ask once more, counted as a call
-                    if (!String.valueOf(e.getMessage()).startsWith("no JSON") || !take()) throw e;
-                    return parse(callClaude(user), true);
-                }
-            }
             return parse(callOpenAi(user), false);
         } catch (Exception e) {
             lastError = String.valueOf(e.getMessage());
             return null;
         }
-    }
-
-    private String callClaude(String user) {
-        if (claude == null) claude = AiHttp.client("https://api.anthropic.com/v1");
-        Map<?, ?> resp;
-        try {
-            resp = postClaude(user, true);
-        } catch (RuntimeException e) {
-            // web search not enabled for this key or organisation: judge from the numbers instead
-            resp = postClaude(user + "\n(Web search is not available: judge from the numbers and say so.)", false);
-        }
-        var texts = new ArrayList<String>();
-        if (resp != null && resp.get("content") instanceof List<?> parts)
-            for (Object p : parts) if (p instanceof Map<?, ?> m && "text".equals(m.get("type"))) texts.add(String.valueOf(m.get("text")));
-        for (int i = texts.size() - 1; i >= 0; i--) if (jsonObject(texts.get(i)) != null && texts.get(i).contains("verdict")) return texts.get(i);
-        throw new IllegalStateException("no JSON verdict in the answer");
-    }
-
-    private Map<?, ?> postClaude(String user, boolean tools) {
-        var body = ClaudeApi.body(anthropicModel, RULES, user, 4000, "medium");
-        if (tools) body.put("tools", List.of(Map.of("type", "web_search_20250305", "name", "web_search", "max_uses", 4)));
-        return AiHttp.withRetry(() -> claude.post().uri("/messages").header("x-api-key", anthropicKey).header("anthropic-version", "2023-06-01")
-                .bodyValue(body).retrieve().bodyToMono(Map.class).block(Duration.ofSeconds(180)), 2000);
     }
 
     private String callOpenAi(String user) {

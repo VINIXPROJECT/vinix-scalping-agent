@@ -88,8 +88,11 @@ public class AiTrader {
         if (anthropic == null) anthropic = AiHttp.client("https://api.anthropic.com/v1");
         return anthropic;
     }
-    private final String key, model;          // the provider in use
-    private final String provider;              // CLAUDE or OPENAI
+    private volatile String key, model;          // the provider in use
+    private volatile String provider;              // LOCAL, HYBRID, CLAUDE or OPENAI; the dashboard switch changes it between your own agents and Claude
+    private String openaiKey0 = "", anthropicKey0 = "", openaiModel0 = "", anthropicModel0 = "", started = "LOCAL";
+    record Brain(String provider) { }
+    static final String BRAIN_KEY = "ai-brain-v1";
     private final int ideaMinutes;
     private final ObjectMapper json;
     private final com.marketai.phase4.Journal journal;
@@ -135,11 +138,12 @@ public class AiTrader {
                     @Value("${ai.trader.idea-minutes:10}") int ideaMinutes, ObjectMapper json, com.marketai.phase4.Journal journal) {
         String ok = openaiKey == null ? "" : openaiKey.trim(), ak = anthropicKey == null ? "" : anthropicKey.trim();
         String p = provider == null ? "AUTO" : provider.trim().toUpperCase(Locale.ROOT);
-        if (p.equals("AUTO")) p = !ak.isEmpty() ? "CLAUDE" : "OPENAI";
+        if (Set.of("AUTO","HYBRID").contains(p)) p = "LOCAL";
         if (!Set.of("LOCAL", "HYBRID", "CLAUDE", "OPENAI").contains(p)) throw new IllegalArgumentException("Unknown trader provider: " + p);
-        this.provider = p;
-        this.key = hybrid() ? ak : local() ? "" : (this.provider.equals("CLAUDE") || hybrid()) ? ak : ok;
-        this.model = local() && !hybrid() ? LocalAgents.VERSION : (this.provider.equals("CLAUDE") || hybrid()) ? anthropicModel : openaiModel;
+        this.openaiKey0 = ok; this.anthropicKey0 = ak; this.openaiModel0 = openaiModel; this.anthropicModel0 = anthropicModel; this.started = p;
+        try { var b = journal == null ? null : journal.load(BRAIN_KEY, Brain.class).map(Brain::provider).orElse(null); if (b != null && Set.of("LOCAL", "HYBRID", "CLAUDE").contains(b)) p = b; } catch (RuntimeException ignored) { } // the switch on the dashboard wins over the setting
+        if (!"CLAUDE".equals(p) && !"OPENAI".equals(p)) p = "LOCAL"; // old saved hybrid is migrated safely; an OpenAI setting keeps needing its key (no key = off)
+        use(p);
         this.ideaMinutes = Math.max(5, ideaMinutes);
         this.json = json; this.journal = journal;
         Mode m = !configured() ? Mode.OFF : Mode.SHADOW;
@@ -148,6 +152,39 @@ public class AiTrader {
         this.mode = !configured() ? Mode.OFF : m;
     }
 
+    /** Points everything that asks "own agents or Claude?" at one provider. */
+    private void use(String p) {
+        this.provider = p;
+        this.key = hybrid() ? anthropicKey0 : local() ? "" : (p.equals("CLAUDE") || hybrid()) ? anthropicKey0 : openaiKey0;
+        this.model = local() && !hybrid() ? LocalAgents.VERSION : (p.equals("CLAUDE") || hybrid()) ? anthropicModel0 : openaiModel0;
+    }
+    /** OWN = your own Java agents (paper only, free), CLAUDE = Claude decides. Commodity decisions have a separate provider. */
+    public String brain() { return hybrid() ? "HYBRID" : local() ? "OWN" : "CLAUDE".equals(provider) ? "CLAUDE" : provider; }
+    public Map<String,Object> providerStatus(){var m=new LinkedHashMap<String,Object>();m.put("brain",brain());m.put("generation",brainChanges);m.put("claudeReady",claudeReady());m.put("mode",mode().name());m.put("model",model);m.put("lastError",lastError);if(providerBudget!=null)m.put("usage",providerBudget.view());return m;}
+    public boolean claudeReady() { return !anthropicKey0.isEmpty(); }
+    private volatile long brainChanges;
+    /** Goes up by one at every switch, so other parts can drop half-finished work of the other side. */
+    public long brainChanges() { return brainChanges; }
+    public synchronized void setBrain(String b) {
+        String want = b == null ? "" : b.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("OWN","LOCAL","CLAUDE").contains(want)) throw new IllegalArgumentException("Choose OWN or CLAUDE");
+        if ((want.equals("CLAUDE") || want.equals("HYBRID")) && anthropicKey0.isEmpty()) throw new IllegalStateException("Set ANTHROPIC_API_KEY in IntelliJ's environment variables and restart to use Claude");
+        String p = want.equals("OWN") ? "LOCAL" : want; if (p.equals(provider)) return;
+        String before = brain();
+        // A provider change never arms orders. Persist before publishing.
+        if (mode == Mode.LIVE) { persist("ai-trader-v1", new Saved(Mode.SHADOW)); mode = Mode.SHADOW; }
+        persist(BRAIN_KEY, new Brain(p)); use(p); brainChanges++;
+        log("MODE", "-", "Decisions by " + (local() ? "your own agents" : "Claude"), "Switched from " + before + " on the dashboard");
+    }
+    /** Claude's yes or no on a commodity setup that passed every rule and risk check. It cannot change the entry, stop, target or size. null = no answer. */
+    public JsonNode commodityDecision(Object data) { return null; } // retired shared-provider route; commodity has its own provider service
+    static final String COMMODITY_TASK = "You decide whether to take one paper trade on an MCX commodity future. The setup already passed every fixed rule and risk check; you only say TAKE or SKIP. "
+        + "You cannot change the entry, stop, target or size, and the exit rules run without you. Judge the market data given: trend, market type, the 50 EMA, recent candles, buildup, costs and the day's results. "
+        + "Answer only JSON: {\"decision\":\"TAKE\" or \"SKIP\",\"confidence\":0 to 1,\"reason\":\"one short plain sentence\"}.";
+
+    /** Saves before the change is used, so a failed save stops the change. Without a journal (tests, no storage) nothing is saved. */
+    private void persist(String id, Object v) { if (journal != null) journal.save(id, v); }
+
     public Mode mode() { return mode; }
     public int ideaMinutes() { return ideaMinutes; }
     public boolean hybrid() { return "HYBRID".equals(provider); }
@@ -155,10 +192,9 @@ public class AiTrader {
     public boolean configured() { return local() || !key.isEmpty(); }
 
     public synchronized void setMode(Mode m) {
-        if (local() && m == Mode.LIVE) throw new IllegalStateException("Local agents are paper-only");
+        if (m == Mode.LIVE) throw new IllegalStateException("AI trader is paper-only; provider selection cannot authorize live trading");
         if (m != Mode.OFF && !configured()) throw new IllegalStateException("Set " + ((provider.equals("CLAUDE") || hybrid()) ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY") + " and restart to use the AI trader");
-        mode = m;
-        try { journal.save("ai-trader-v1", new Saved(m)); } catch (RuntimeException ignored) { }
+        if(mode!=m) {persist("ai-trader-v1", new Saved(m)); mode = m; brainChanges++;}
         log("MODE", "-", m.name(), "Changed from the dashboard");
     }
 
@@ -613,52 +649,35 @@ public class AiTrader {
     }
 
     private JsonNode call(String task, Object data, int answerTokens, boolean critical, ClaudeApi.Job job) {
-        return call(task,data,answerTokens,critical,job,false);
+        return null; // no paid research, judge, exit, connection-test or other auxiliary jobs
     }
-    public JsonNode compareScalp(String task,Object data){return call(task,data,900,false,ClaudeApi.Job.SCALPER,true);}
-    private JsonNode call(String task, Object data, int answerTokens, boolean critical, ClaudeApi.Job job, boolean comparison) {
-        if ((local() && !(hybrid() && comparison)) || key.isEmpty()) return null;
+    public JsonNode compareScalp(String task,Object data){return null;} // paid comparisons permanently disabled
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private ProviderBudget providerBudget;
+    private JsonNode call(String task, Object data, int answerTokens, boolean critical, ClaudeApi.Job job, String opportunity) {
+        final long generation; final String activeProvider, activeKey, usedModel, effort;
+        synchronized(this){generation=brainChanges;activeProvider=provider;activeKey=key;usedModel=Set.of("CLAUDE","HYBRID").contains(activeProvider)?modelFor(job):model;effort=Set.of("CLAUDE","HYBRID").contains(activeProvider)?effortFor(job):null;}
+        if (!"CLAUDE".equals(activeProvider) || activeKey.isEmpty() || job!=ClaudeApi.Job.SCALPER || !paperEntryAllowed() || opportunity==null || providerBudget==null) return null;
         if (!allowed(callsToday(), maxCallsPerDay, critical)) { capReached(critical); return null; }
         long started = System.nanoTime();
-        String usedModel = (provider.equals("CLAUDE") || hybrid()) ? modelFor(job) : model, effort = (provider.equals("CLAUDE") || hybrid()) ? effortFor(job) : null;
         boolean cut = false;
         try {
             String user = json.writeValueAsString(data);
-            String content;
-            int tokens = 0;
-            if ((provider.equals("CLAUDE") || hybrid())) {
-                String system = RULES + "\n" + task, ask = user + "\n\nAnswer with the JSON object only.";
-                Map<?, ?> resp = claudeAnswer(usedModel, system, ask, answerTokens, effort, job.seconds);
-                tokens += tokensOf(resp);
-                cut = ClaudeApi.cutOff(resp);
-                if (cut && jsonObject(ClaudeApi.text(resp)) == null && job != ClaudeApi.Job.SCALPER) { // more room, once; a scalp cannot wait for a second try
-                    countCall(tokens); tokens = 0;
-                    resp = claudeAnswer(usedModel, system, ask, answerTokens * 2 + 12000, effort, job.seconds);
-                    tokens += tokensOf(resp);
-                }
-                if (ClaudeApi.refused(resp)) throw new IllegalStateException("Claude declined to answer this request");
-                content = ClaudeApi.text(resp);
-                if (ClaudeApi.cutOff(resp) && jsonObject(content) == null) throw new IllegalStateException("no JSON: the answer was cut off");
-            } else {
-                var messages = List.of(Map.of("role", "system", "content", RULES + "\n" + task), Map.of("role", "user", "content", user));
-                var body = new LinkedHashMap<String, Object>();
-                body.put("model", model); body.put("messages", messages); body.put("temperature", 0.2);
-                body.put("max_completion_tokens", answerTokens); body.put("response_format", Map.of("type", "json_object"));
-                Map<?, ?> resp = AiHttp.withRetry(() -> client().post().uri("/chat/completions").headers(h -> h.setBearerAuth(key)).bodyValue(body)
-                        .retrieve().bodyToMono(Map.class).block(Duration.ofSeconds(25)), 1500);
-                if (resp == null) throw new IllegalStateException("empty response");
-                content = String.valueOf(((Map<?, ?>) ((Map<?, ?>) ((List<?>) resp.get("choices")).get(0)).get("message")).get("content"));
-                if (resp.get("usage") instanceof Map<?, ?> u && u.get("total_tokens") instanceof Number n) tokens = n.intValue();
-            }
+            String system=RULES+"\n"+task, ask=user+"\n\nAnswer with the JSON object only.";
+            Map<?,?> resp=claudeAnswer(usedModel,system,ask,answerTokens,effort,Math.min(30,job.seconds),activeKey,generation,opportunity);
+            int tokens=tokensOf(resp);cut=ClaudeApi.cutOff(resp);
+            if(ClaudeApi.refused(resp))throw new IllegalStateException("Claude declined to answer this request");
+            String content=ClaudeApi.text(resp);
+            if(cut&&jsonObject(content)==null)throw new IllegalStateException("no JSON: answer cut off");
             countCall(tokens);
             String j = jsonObject(content);
             if (j == null) throw new IllegalStateException("no JSON in the answer");
             JsonNode answer = json.readTree(j);
+            if(generation!=brainChanges || !paperEntryAllowed()) return null;
             lastError = "";
-            score(job, usedModel, effort, (System.nanoTime() - started) / 1e9, true, cut, cut ? "one answer was cut off; asked again with more room" : null);
+            score(job, usedModel, effort, (System.nanoTime() - started) / 1e9, true, cut, cut ? "answer cut off; no paid retry" : null);
             return answer;
         } catch (Exception e) {
-            String why = AiHttp.connectionDropped(e) ? "Connection to the AI provider was dropped (tried " + AiHttp.ATTEMPTS + " times): check internet, VPN, proxy or antivirus"
+            String why = AiHttp.connectionDropped(e) ? "Connection to the AI provider was dropped (no automatic retry): check internet, VPN, proxy or antivirus"
                     : String.valueOf(e.getMessage()).contains("Did not observe") || String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT).contains("interrupted") ? "No answer in time" : String.valueOf(e.getMessage());
             lastError = why;
             score(job, usedModel, effort, (System.nanoTime() - started) / 1e9, false, cut, why);
@@ -666,18 +685,18 @@ public class AiTrader {
         }
     }
 
-    private Map<?, ?> claudeAnswer(String usedModel, String system, String user, int answerTokens, String effort, int seconds) {
-        for (int attempt = 0; ; attempt++) {
-            var body = ClaudeApi.body(usedModel, system, user, answerTokens, effort);
-            try {
-                Map<?, ?> resp = AiHttp.withRetry(() -> claude().post().uri("/messages").header("x-api-key", key).header("anthropic-version", "2023-06-01")
-                        .bodyValue(body).retrieve().bodyToMono(Map.class).block(Duration.ofSeconds(seconds)), 1500);
-                if (resp == null) throw new IllegalStateException("empty response");
-                return resp;
-            } catch (org.springframework.web.reactive.function.client.WebClientResponseException e) {
-                if (attempt > 0 || !ClaudeApi.effortRefused(usedModel, e.getStatusCode().value(), e.getResponseBodyAsString())) throw e; // an older model: ask again without the setting
-            }
-        }
+    private Map<?, ?> claudeAnswer(String usedModel, String system, String user, int answerTokens, String effort, int seconds,String activeKey,long generation,String opportunity) {
+        if(generation!=brainChanges||!paperEntryAllowed()) throw new IllegalStateException("Provider changed or main paper entry disabled");
+        var body = ClaudeApi.body(usedModel, system, user, answerTokens, effort);
+        ProviderBudget.Ticket ticket=providerBudget.reserve("index",opportunity,usedModel);
+        long start=System.nanoTime(),in=-1,out=-1;boolean ok=false;
+        try {
+            Map<?, ?> resp = claude().post().uri("/messages").header("x-api-key", activeKey).header("anthropic-version", "2023-06-01")
+                        .bodyValue(body).retrieve().bodyToMono(Map.class).block(Duration.ofSeconds(seconds));
+            if (resp == null) throw new IllegalStateException("empty response");
+            if(resp.get("usage") instanceof Map<?,?> u){if(u.get("input_tokens") instanceof Number n)in=n.longValue();if(u.get("output_tokens") instanceof Number n)out=n.longValue();}
+            ok=true;return resp;
+        } finally {if(ticket!=null)providerBudget.finish(ticket,ok,in,out,(System.nanoTime()-start)/1000000);}
     }
 
     private static int tokensOf(Map<?, ?> resp) {
@@ -705,20 +724,9 @@ public class AiTrader {
             m.put("message", "No key: set " + ((provider.equals("CLAUDE") || hybrid()) ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY") + " in IntelliJ's environment variables and restart");
             return m;
         }
-        long t0 = System.nanoTime();
-        lastError = "";
-        JsonNode r = call("Connection test: answer with the JSON object {\"ok\": true} and nothing else.", Map.of("check", "connection"), 50, false, ClaudeApi.Job.JUDGE);
-        if (r != null && (provider.equals("CLAUDE") || hybrid()) && !modelFor(ClaudeApi.Job.QUICK).equals(model)) { // the fast model must work too
-            m.put("model", model + " and " + modelFor(ClaudeApi.Job.QUICK));
-            r = call("Connection test: answer with the JSON object {\"ok\": true} and nothing else.", Map.of("check", "connection"), 50, false, ClaudeApi.Job.QUICK);
-        }
-        long ms = (System.nanoTime() - t0) / 1_000_000;
-        boolean ok = r != null; // any valid JSON answer means the key, credits and model all work
-        m.put("ok", ok); m.put("ms", ms);
-        m.put("message", ok ? "Connected: " + m.get("provider") + " answered in " + ms + " ms" : "Not connected: " + hint(lastError));
-        log("TEST", "-", ok ? "Connected" : "Failed", String.valueOf(m.get("message")));
-        return m;
+        m.put("ok", false); m.put("message", "Key configured; connectivity not tested. Paid connection tests are disabled; use main paper-entry request health."); return m;
     }
+
 
     private static String hint(String err) {
         String e = err == null ? "" : err;
@@ -783,6 +791,7 @@ public class AiTrader {
 
     public synchronized Map<String, Object> status(Map<String, Object> shadowStats) {
         var m = new LinkedHashMap<String, Object>();
+        m.put("brain", brain()); m.put("claudeReady", claudeReady());
         m.put("mode", mode); m.put("local", local()); m.put("configured", configured()); m.put("model", model); m.put("provider", local() ? (hybrid()?"Hybrid (local paper decisions; optional paid comparison)":"Local Java (paper only)") : (provider.equals("CLAUDE") || hybrid()) ? "Claude (Anthropic)" : "OpenAI"); m.put("ideaMinutes", ideaMinutes);
         m.put("callsToday", callsDay.equals(LocalDate.now(IST)) ? callsToday : 0);
         m.put("tokensToday", callsDay.equals(LocalDate.now(IST)) ? tokensToday : 0);
@@ -842,6 +851,10 @@ public class AiTrader {
                 "manager":{"decision":"PROCEED"|"SHRINK"|"SKIP","sizeFraction":0.25..1,"reason":"<=40 words"}}""";
         return Desk.parse(call(task, data, 1100, true, ClaudeApi.Job.JUDGE));
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.marketai.paper.PaperController paperEntry;
+    private boolean paperEntryAllowed(){return mode==Mode.SHADOW && paperEntry!=null && paperEntry.remotePaperAllowed() && com.marketai.audit.Candles.isSession(Instant.now());}
+    JsonNode paperScalp(String task,Object data,String opportunity){return call(task,data,900,false,ClaudeApi.Job.SCALPER,opportunity);}
 
     /** One background AI call for the crew brain (Scout, Strategist, Hunter). null when the AI trader is off, has no key or hit its cap. */
     public JsonNode crewCall(String task, Object data, int answerTokens, ClaudeApi.Job job) {

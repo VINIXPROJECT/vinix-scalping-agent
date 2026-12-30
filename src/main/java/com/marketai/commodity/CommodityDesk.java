@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.Executors;
 
 /**
  * Runs the commodity module: prices, signals, paper trades, the log and the alerts. It has its own threads, its own settings and its own saved state,
@@ -19,16 +20,29 @@ import java.util.*;
 public class CommodityDesk {
     /** A signal that did not become a trade. One cross is one line, however many candles it was looked at. */
     public static final class Refusal { public String id, key, commodity, name, contract, reason, inventory; public int side, looks; public Instant first, at, crossAt; public double price, stop, target; public List<Check> checks = List.of(); public boolean tradedLater; }
-    public static final class State { public List<PaperTrade> trades = new ArrayList<>(); public List<Refusal> refusals = new ArrayList<>(); public Map<String, InventoryWatch.Seen> inventory = new HashMap<>(); public Map<String, Instant> told = new HashMap<>(); public boolean on = true; public long next = 1; }
+    public static final class State { public List<PaperTrade> trades = new ArrayList<>(); public List<PaperTrade> providerResearch = new ArrayList<>(); public Map<String,Map<String,Object>> providerDecisions = new LinkedHashMap<>(); public List<Refusal> refusals = new ArrayList<>(); public Map<String, InventoryWatch.Seen> inventory = new HashMap<>(); public Map<String, Instant> told = new HashMap<>(); public boolean on = true; public long next = 1; }
 
     /** What is known about one commodity right now. */
     static final class Live {
-        CommodityData.Contract contract; List<Ohlcv> bars = List.of(); Series series; int last = -1; Instant looked; CommodityBroker.Quote quote; Buildup buildup;
-        EmaFibStrategy.Decision buy, sell; List<Check> gates = List.of(); String note = "Waiting for prices"; Double previous; int tries; Instant triedFor; Ohlcv check; Depth.Unit unit; Double marginBuy, marginSell; Instant marginAt = Instant.EPOCH, depthSeenAt;
+        CommodityData.Contract contract; List<Ohlcv> bars = List.of(), context5=List.of(); Series series; int last = -1; Instant looked; CommodityBroker.Quote quote; Buildup buildup;
+        EmaFibStrategy.Decision buy, sell; RegimeGate.Result regimeBuy, regimeSell; List<Check> gates = List.of(); String note = "Waiting for prices"; Double previous; int tries; Instant triedFor; Ohlcv check; Depth.Unit unit; Double marginBuy, marginSell; Instant marginAt = Instant.EPOCH, depthSeenAt;
     }
     private static final String KEY = "commodity-desk-v1"; private static final int KEEP_REFUSALS = 400;
 
     private final CommodityConfig k; private final CommodityData data; private final InventoryWatch inventory; private final CommodityBroker broker; private final Notices notices; private final Telegram telegram; private final Journal journal; private final Clock clock;
+    private volatile CommodityClaude claude = CommodityClaude.off();
+    private CommodityProviderState provider; private CommodityRemote remote; private LabConfig labConfig;
+    private CommodityFeed feed; private CommodityMl ml; private EmergencyStop stop;
+    @Autowired(required=false) void providers(CommodityProviderState provider, LabConfig lab, CommodityFeed feed, CommodityMl ml, EmergencyStop stop) {
+        this.provider=provider;this.labConfig=lab;this.feed=feed;this.ml=ml;this.stop=stop;this.remote=new CommodityRemote(provider,clock);
+        // No missing price history is called verified after a restart for separate experiments.
+        for(var t:state.providerResearch)if(t.open()){t.estimatedExit=true;TradeManager.close(t,t.last>0?t.last:t.entry,clock.instant(),"Research recovery: price path unavailable",k,CommoditySpec.of(t.commodity));dirty=true;}
+    }
+    @jakarta.annotation.PreDestroy void closeProviders(){if(remote!=null)remote.shutdown();}
+    public synchronized Map<String,Object> setProvider(String value){if(provider==null)throw new IllegalStateException("Provider not initialized");var before=provider.selection();provider.set(value);if(!before.equals(provider.selection()))remote.invalidate();return providerView();}
+    public synchronized Map<String,Object> providerView(){return provider==null?mapOf("brain","OWN","claudeReady",false,"mode",state.on?"PAPER":"OFF"):mapOf("brain",provider.selection().mode(),"claudeReady",provider.view().get("claudeReady"),"generation",provider.selection().generation(),"mode",state.on?"PAPER":"OFF","model",provider.view().get("model"),"usage",provider.view().get("usage"),"apiError",provider.view().get("apiError"),"problem",provider.view().get("problem"));}
+    private boolean emergency(){try{return stop!=null&&stop.active();}catch(RuntimeException e){return true;}} // cannot read it: treat as stopped
+    void decider(CommodityClaude c) { claude = c; }
     private final Map<String, Live> live = new LinkedHashMap<>(); private final State state; private volatile boolean dirty; private boolean loadFailed, storageBlocked;
     private volatile MarketHours.Day hours; private volatile Instant hoursTried = Instant.EPOCH, contractsTried = Instant.EPOCH, quotesAt = Instant.EPOCH; private volatile LocalDate contractsFor; private volatile String problem; private volatile String loginProblem; private boolean caughtUp; private volatile Instant savedAt = Instant.EPOCH;
 
@@ -46,10 +60,10 @@ public class CommodityDesk {
     /** Live prices and open trades: every 2 seconds with a trade open, otherwise every 5. */
     @Scheduled(scheduler = "commodity", initialDelay = 45_000, fixedDelay = 1_000)
     public void prices() {
-        var now = clock.instant(); boolean hasOpen; synchronized(this){hasOpen=state.trades.stream().anyMatch(PaperTrade::open);}
+        var now = clock.instant(); boolean hasOpen; synchronized(this){hasOpen=state.trades.stream().anyMatch(PaperTrade::open)||state.providerResearch.stream().anyMatch(PaperTrade::open);}
         if ((!k.enabled&&!hasOpen) || !ready(now)) { save(); return; }
         boolean open; var keys = new LinkedHashSet<String>();
-        synchronized (this) { open = state.trades.stream().anyMatch(PaperTrade::open); for (var l : live.values()) if (l.contract != null) keys.add(l.contract.key()); for (var t : state.trades) if (t.open()) keys.add(t.contractKey); }
+        synchronized (this) { open = state.trades.stream().anyMatch(PaperTrade::open)||state.providerResearch.stream().anyMatch(PaperTrade::open); for (var l : live.values()) if (l.contract != null) keys.add(l.contract.key()); for (var t : state.trades) if (t.open()) keys.add(t.contractKey); for(var t:state.providerResearch)if(t.open())keys.add(t.contractKey); }
         var h = hours; boolean trading = h != null && h.trading(now);
         if (!trading && !open || Duration.between(quotesAt, now).toMillis() < (open ? 1_900 : 4_900) || keys.isEmpty()) { save(); return; }
         quotesAt = now; Map<String, CommodityBroker.Quote> q;
@@ -61,6 +75,7 @@ public class CommodityDesk {
     public void candles() {
         var now = clock.instant(); if (!k.enabled || !ready(now)) return;
         if (!caughtUp) catchUp(now);
+        answers(now);
         for (var s : CommoditySpec.ALL) try { refresh(s, now); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; } catch (RuntimeException e) { synchronized (this) { live.get(s.id()).note = "Candles could not be read; no new trades until they are back"; } observe(s,clock.instant(),"candle-error:"+now.getEpochSecond()/60,"Data quality","UNAVAILABLE",e.getClass().getSimpleName(),null); }
     }
     @Scheduled(scheduler = "commodity", initialDelay = 40_000, fixedDelay = 20_000)
@@ -91,7 +106,14 @@ public class CommodityDesk {
     /* ---------- open trades ---------- */
 
     synchronized void onQuotes(Map<String, CommodityBroker.Quote> q, Instant now) {
-        for (var l : live.values()) if (l.contract != null && q.containsKey(l.contract.key())) see(l, q.get(l.contract.key()));
+        for (var l : live.values()) if (l.contract != null && q.containsKey(l.contract.key())) {see(l, q.get(l.contract.key()));if(remote!=null)remote.mark(l.contract.key(),l.quote,now);}
+        for(var t:state.providerResearch)if(t.open()){
+            var spec=CommoditySpec.of(t.commodity);var x=q.get(t.contractKey);var end=squareOff(t,now);
+            if(x!=null&&x.fresh(now,CommodityBroker.TRADED_WITHIN)&&Double.isFinite(x.spreadPct())&&x.tradedAt().isAfter(t.openedAt)){
+                double px=t.side>0?x.bid():x.ask();t.portfolioMarkAt=x.seenAt();TradeManager.price(t,px,now,k,spec);
+                if(t.open()&&(end!=null&&!now.isBefore(end)||Duration.between(t.openedAt,now).toMinutes()>=k.maxHoldingMinutes))TradeManager.close(t,TradeManager.slip(t,px,k,spec),now,"Research time/session limit",k,spec);dirty=true;
+            }else if(end!=null&&!now.isBefore(end.plusSeconds(600))){t.estimatedExit=true;TradeManager.close(t,TradeManager.slip(t,t.last,k,spec),now,"Research session end (estimated)",k,spec);dirty=true;}
+        }
         for (var t : List.copyOf(state.trades)) {
             if (!t.open()) continue; var s = CommoditySpec.of(t.commodity); var x = q.get(t.contractKey); var end = squareOff(t, now);
             if (end != null && !now.isBefore(end)) { if (x != null && x.fresh(now, CommodityBroker.TRADED_WITHIN) && Double.isFinite(x.spreadPct())) { t.last = x.last(); double p = t.side > 0 ? x.bid() > 0 ? x.bid() : x.last() : x.ask() > 0 ? x.ask() : x.last(); tell(t, TradeManager.close(t, TradeManager.slip(t, p, k, s), now, "End of the trading day", k, s), now); } else if (Duration.between(end, now).toMinutes() >= 10) { t.estimatedExit = true; tell(t, TradeManager.close(t, TradeManager.slip(t, t.last, k, s), end, "End of the trading day (last known price)", k, s), now); } continue; }
@@ -137,6 +159,10 @@ public class CommodityDesk {
             if (want.equals(l.triedFor)) { if (l.tries >= 12) return; l.tries++; } else { l.triedFor = want; l.tries = 1; }
         }
         var day = now.atZone(MarketHours.IST).toLocalDate(); var bars = first ? data.candles(key, k.frame, day.minusDays(20), day.minusDays(1), true) : data.today(key, k.frame);
+        if(k.frame!=5&&provider!=null&&CommodityDecisionProvider.of(provider.selection().mode()).remote()){
+            try{var extra=l.context5.isEmpty()?data.candles(key,5,day.minusDays(20),day.minusDays(1),true):data.today(key,5);synchronized(this){if(live.get(s.id())!=l)return;var merge=new TreeMap<Instant,Ohlcv>();for(var b:l.context5)merge.put(b.time(),b);for(var b:CommodityMarketContext.completed(extra,5,clock.instant()))merge.put(b.time(),b);while(merge.size()>4000)merge.pollFirstEntry();l.context5=List.copyOf(merge.values());}}
+            catch(RuntimeException e){synchronized(this){l.context5=List.of();}}
+        }
         synchronized (this) { if (live.get(s.id()) != l || !first && !settled(l, bars, clock.instant())) return; }
         // Margin requests are outside the desk lock. Fetch the final quote after them; never reuse a screen quote on failure.
         Double buy = l.marginBuy, sell = l.marginSell; Instant marginAt = l.marginAt;
@@ -170,11 +196,20 @@ public class CommodityDesk {
     }
     synchronized void look(CommoditySpec s, Live l, Instant now) {
         int i = l.last; l.buy = CrossStrategy.look(k.strategy, l.series, i, 1, k, s); l.sell = CrossStrategy.look(k.strategy, l.series, i, -1, k, s); l.buildup = Buildup.read(l.series, i, k);
+        // The Market type agent on the same finished candles; with ema-cross-regime it can refuse the entry, with the older rules it is only written down.
+        var tech = new Tech(l.bars, k.frame, 30, k.ema); l.regimeBuy = RegimeGate.check(tech, i, 1, k.regimePolicy(), k.adx(s.id()), null); l.regimeSell = RegimeGate.check(tech, i, -1, k.regimePolicy(), k.adx(s.id()), null);
+        if (CrossStrategy.regime(k.strategy)) { l.buy = RegimeGate.apply(l.buy, l.regimeBuy); l.sell = RegimeGate.apply(l.sell, l.regimeSell); }
         long late = Duration.between(l.series.at[i].plusSeconds(60L * k.frame), now).toSeconds(); boolean current = late >= 0 && late <= 60L * k.frame && hours != null && hours.trading(now);
         l.gates = gates(s, l, now); l.note = current ? "Watching" : hours != null && hours.trading(now) ? "The last candle is " + late / 60 + " minutes old, so no new trade is taken from it" : "The market is closed";
         if (!current) { observe(s, now, "data:"+l.looked, "Data quality", "UNAVAILABLE", l.note, null); return; }
         observe(s, now, "data:"+l.looked, "Data quality", "PASS", "Finished candle at "+l.looked, null); tellMarket(s, l, now);
-        for (var d : List.of(l.buy, l.sell)) if (d.state() == EmaFibStrategy.State.READY || d.state() == EmaFibStrategy.State.REFUSED) act(s, l, d, now);
+        boolean enforced = CrossStrategy.regime(k.strategy); var rb = l.regimeBuy; // every evaluation of the agent is kept, also when no strategy signal came
+        observe(s, now, "regime:"+l.looked, "Market regime", rb.regime()==Regime.UNKNOWN?"UNAVAILABLE":enforced?"ENFORCED":"INFO", "Buy "+(l.regimeBuy.pass()?"allowed":"refused")+", sell "+(l.regimeSell.pass()?"allowed":"refused")+". "+rb.facts(), null);
+        var selection=provider==null?null:provider.selection();
+        if(selection!=null&&!provider.current(selection))return;
+        var route=selection==null?null:CommodityDecisionProvider.of(selection.mode());
+        if(route!=null&&route.remote()&&state.on&&!emergency()) remoteLook(s,l,now,selection);
+        if(route==null||route.localMain()) for (var d : List.of(l.buy, l.sell)) if (d.state() == EmaFibStrategy.State.READY || d.state() == EmaFibStrategy.State.REFUSED) act(s, l, d, now);
     }
 
     /** Everything around the signal that can stop a trade: the mode, the hours, the inventory report, the US open. */
@@ -184,6 +219,7 @@ public class CommodityDesk {
         c.add(Check.of("Recovery", caughtUp, "Restart recovery must finish"));
         c.add(Check.of("Portfolio storage", !loadFailed && !storageBlocked, "Journal must be readable and writable; new entries fail closed"));
         if (!k.knownStrategy()) c.add(Check.of("Strategy setting", false, "\"" + k.strategy + "\" is not a known strategy, so nothing is traded (ema-cross-both, ema-cross-both-close, ema-cross or ema-fib)"));
+        c.add(Check.of("Emergency stop", !emergency(), "Shared broker emergency halt"));
         c.add(Check.of("Paper mode", state.on && k.paper() && !broker.realMoney(), !k.paper() ? "The mode is not \"paper\", so nothing is traded" : state.on ? "On" : "You switched new trades off"));
         if (h == null || h.open() == null || !h.trading(now)) c.add(Check.of("Trading hours", false, h == null ? "Hours not known yet" : h.open() == null ? h.note() : "MCX is closed now"));
         else {
@@ -195,8 +231,10 @@ public class CommodityDesk {
     }
 
     private synchronized void act(CommoditySpec s, Live l, EmaFibStrategy.Decision d, Instant now) {
+        if(provider!=null&&(!provider.current(provider.selection())||provider.selection().mode()==CommodityProviderState.Mode.CLAUDE))return;
+        l.gates=gates(s,l,now);
         long started = System.nanoTime();
-        var key = s.id() + "|" + d.side() + "|" + d.crossAt(); if (state.trades.stream().anyMatch(t -> key.equals(t.signalKey))) return;   // one cross, one trade
+        var key = s.id() + "|" + d.side() + "|" + d.crossAt(); if (state.trades.stream().anyMatch(t -> key.equals(t.signalKey)||l.contract!=null&&Objects.equals(t.contractKey,l.contract.key())&&t.side==d.side()&&Objects.equals(t.signalOrigin,d.crossAt()))) return;   // one cross, one trade
         var all = new ArrayList<>(d.checks()); all.addAll(l.gates); double entry = d.price(), target = d.target(); CommodityBroker.Fill fill = null;
         if (d.ready() && l.gates.stream().allMatch(Check::passed)) {
             see(l,l.quote);
@@ -213,22 +251,30 @@ public class CommodityDesk {
         var admission = CommodityPortfolio.check(k, state.trades, s, l.contract==null?null:l.contract.key(), d.side(), d.crossAt(), entry, d.stop(), d.atr(), risk, actualMargin, now);
         all.addAll(admission.checks());
         var bad = all.stream().filter(c -> !c.passed()).toList();
-        var tech = new Tech(l.bars,k.frame,30,k.ema); var regime = Regime.read(tech,tech.n-1,22);
-        observe(s,now,key,"Market regime",regime==Regime.UNKNOWN?"UNAVAILABLE":"INFO",regime.name()+"; observational for the main baseline",null);
+        var gate = d.side() > 0 ? l.regimeBuy : l.regimeSell; var regime = gate == null ? Regime.UNKNOWN : gate.regime(); boolean enforced = CrossStrategy.regime(k.strategy);
+        observe(s,now,key,"Market regime",regime==Regime.UNKNOWN?"UNAVAILABLE":enforced?(gate.pass()?"PASS":"BLOCK"):"INFO",(gate==null?"Not worked out":gate.facts().toString())+(enforced?"; enforced entry filter":"; observational for this baseline"),null);
         observe(s, now, key, "Strategy candidates", d.ready()?"PASS":"BLOCK", d.text(), null);
         observe(s, now, key, "Portfolio risk", admission.checks().stream().allMatch(Check::passed)?"PASS":"BLOCK", admission.checks().stream().filter(c->!c.passed()).map(c->c.name()+": "+c.text()).reduce((a,b)->a+"; "+b).orElse("All portfolio checks passed"), null);
         observe(s, now, key, "Final validation", bad.isEmpty()&&fill!=null&&fill.price()!=null?"PASS":"BLOCK", bad.stream().map(c->c.name()+": "+c.text()).reduce((a,b)->a+"; "+b).orElse("Final checks complete"), (System.nanoTime()-started)/1e6);
         if (fill == null || fill.price() == null || !bad.isEmpty()) { refuse(s, l, d, key, entry, target, all, bad, now); return; }
+        if (provider==null&&claude.on()) { // Legacy test/research hook; production routes through independent provider. Claude decides: a yes is needed on top of every rule; it cannot change entry, stop, target or size
+            var v = claude.get(key);
+            if (v == null) { claude.ask(key, s.name(), d, question(s, l, d, entry, target, all, now), now); observe(s, now, key, "Claude decision", "PENDING", "Asked Claude; the trade waits for the answer", null); return; }
+            if (v.state == CommodityClaude.State.WAITING) return;
+            var c = Check.of("Claude decision", v.state == CommodityClaude.State.TAKE, (v.state == CommodityClaude.State.TAKE ? "Take" : v.state == CommodityClaude.State.SKIP ? "Skip" : "No answer") + (v.confidence == null ? "" : String.format(Locale.ROOT, " (%.0f%% sure)", v.confidence * 100)) + ": " + v.reason);
+            all.add(c); observe(s, now, key, "Claude decision", c.passed() ? "PASS" : "BLOCK", c.text(), null);
+            if (!c.passed()) { refuse(s, l, d, key, entry, target, all, List.of(c), now); return; }
+        }
 
         Instant admissionAt = clock.instant();
-        if (admissionAt.isBefore(now) || Duration.between(l.quote.seenAt(),admissionAt).getSeconds() >= k.portfolioQuoteSeconds || hours==null || !hours.trading(admissionAt)) {
+        if (emergency() || !state.on || admissionAt.isBefore(now) || Duration.between(l.quote.seenAt(),admissionAt).getSeconds() >= k.portfolioQuoteSeconds || hours==null || !hours.trading(admissionAt)) {
             all.add(Check.of("Final admission freshness",false,"Quote or market window expired during checks")); observe(s,now,key,"Final validation","BLOCK","Quote or market window expired during checks",null); refuse(s,l,d,key,entry,target,all,List.of(all.get(all.size()-1)),admissionAt); return;
         }
         var t = new PaperTrade(); t.id = String.format("C%05d", state.next++); t.commodity = s.id(); t.name = s.name(); t.contractKey = l.contract.key(); t.contract = l.contract.symbol(); t.strategy = CrossStrategy.name(k.strategy); t.version = CrossStrategy.version(k.strategy); t.signalKey = key; t.side = d.side(); t.frame = k.frame; t.quantity = "1 lot (" + s.lot() + ")"; t.perPoint = s.perPoint();
         t.signalAt = d.at().plusSeconds(60L * k.frame); t.openedAt = admissionAt; t.checkedTo = admissionAt; t.signalPrice = d.price(); t.entry = entry; t.initialStop = t.stop = d.stop(); t.target = target; t.risk = d.side() * (entry - d.stop()); t.riskInr = Risk.loss(s, k, d.side(), entry, d.stop()); t.plannedCosts = Risk.directionalCosts(s, k, d.side(), entry, target); t.last = t.best = entry;
         t.portfolioVersion = CommodityPortfolio.VERSION; t.marginInr = admission.margin(); t.marginSource = admission.marginSource(); t.portfolioMarkAt = l.quote.seenAt(); t.last = d.side()>0?l.quote.bid():l.quote.ask(); t.signalOrigin = d.crossAt(); t.atr = d.atr();
-        t.regime = regime.name();
-        t.family = CrossStrategy.cross(k.strategy)?"ema50-cross":"ema-fib";
+        t.regime = regime.name(); if (gate != null) { t.facts = new LinkedHashMap<>(); for (var e : gate.facts().entrySet()) if (e.getValue() instanceof Number x) t.facts.put(e.getKey(), x.doubleValue()); }
+        t.family = CrossStrategy.cross(k.strategy)?"ema50-cross":"ema-fib"; t.decidedBy = provider==null&&claude.on() ? "CLAUDE" : "OWN"; t.providerGeneration=provider==null?null:provider.selection().generation(); t.opportunityId=l.contract.key()+"|"+l.looked; t.providerModel=provider==null&&claude.on()?"Legacy Claude approval":"Local Java";
         t.checks = List.copyOf(all); t.fibonacci = d.fib() == null ? Map.of() : d.fib().levels(); t.inventory = all.stream().filter(c -> c.name().equals("Inventory report")).findFirst().map(Check::text).orElse(""); t.buildup = l.buildup == null ? "" : l.buildup.kind();
         t.why = all.stream().filter(c -> List.of("50 EMA cross", "Confirmation", "Retest", "Candle", "Fibonacci", "Momentum", "Volume").contains(c.name())).map(c -> c.name() + ": " + c.text()).reduce((a, b) -> a + ". " + b).orElse("");
         state.trades.add(t); dirty = true;
@@ -238,6 +284,98 @@ public class CommodityDesk {
         catch (RuntimeException e) { state.trades.remove(t); storageBlocked = true; problem = "Portfolio admission could not be persisted; new entries blocked"; observe(s,now,key,"Final validation","BLOCK",problem,null); all.add(Check.of("Portfolio storage", false, problem)); refuse(s,l,d,key,entry,target,all,List.of(all.get(all.size()-1)),now); return; }
         state.refusals.stream().filter(r -> key.equals(r.key)).forEach(r -> r.tradedLater = true);
         tell("Commodity trade", "INFO", d.word() + " " + s.name() + " on paper at " + entry, "Stop " + t.stop + ", target " + t.target + ". Risk " + Risk.inr(t.riskInr) + " for one lot, 1 to " + (long) k.targetR + ".", s.name(), t.id + "-open", now, true);
+    }
+    /** What Claude sees: the setup, the checks, the market type and the last 20 finished candles. */
+    private Map<String, Object> question(CommoditySpec s, Live l, EmaFibStrategy.Decision d, double entry, double target, List<Check> all, Instant now) {
+        var z = l.series; int i = l.last; var bars = new ArrayList<Map<String, Object>>(); for (int j = Math.max(0, i - 19); j <= i; j++) bars.add(mapOf("at", z.at[j], "o", z.o[j], "h", z.h[j], "l", z.l[j], "c", z.c[j], "v", z.v[j], "ema50", num(z.ema[j])));
+        var gate = d.side() > 0 ? l.regimeBuy : l.regimeSell;
+        return mapOf("commodity", s.name(), "contract", l.contract == null ? null : l.contract.symbol(), "side", d.side() > 0 ? "BUY" : "SELL", "candleMinutes", k.frame, "entry", entry, "stop", d.stop(), "target", target, "atr", num(d.atr()),
+                "lossAtStopInr", Math.round(Risk.loss(s, k, d.side(), entry, d.stop())), "strategy", CrossStrategy.name(k.strategy), "why", d.text(), "marketType", gate == null ? null : gate.facts(), "buildup", l.buildup == null ? null : l.buildup.kind(),
+                "checks", all.stream().map(c -> c.name() + ": " + c.text()).toList(), "losingTradesToday", CommodityPortfolio.lossesToday(state.trades, s.id(), now), "candles", bars);
+    }
+    /** New provider requests are dispatched once per completed main-desk candle, even without a crossover. */
+    private List<CommodityMarketContext.Candidate> remoteCandidates(CommoditySpec spec,Live l,Instant now){
+        var bars=CommodityMarketContext.completed(l.bars,k.frame,now);if(bars.isEmpty()||l.contract==null)return List.of();
+        var t=new Tech(bars,k.frame,labConfig.openingMinutes);int i=t.n-1;
+        var h=CommodityMarketContext.aggregate(bars,k.frame,60,now);var up=h.isEmpty()?null:new Tech(h,60,labConfig.openingMinutes);
+        FlowView flow=feed==null?null:feed.view(l.contract.key(),bars,t.s.atr[i],CommodityMarketContext.n(t.vwap[i]));
+        int dte=(int)java.time.temporal.ChronoUnit.DAYS.between(now.atZone(MarketHours.IST).toLocalDate(),l.contract.expiry());
+        String event=spec.inventory().isEmpty()?"NONE":inventory.state(spec.inventory(),now).clear()?"NONE":"DURING";
+        return CommodityMarketContext.candidates(spec,t,up,i,k,labConfig,flow,dte,event);
+    }
+    private static List<Ohlcv> tail(List<Ohlcv> b){return List.copyOf(b.subList(Math.max(0,b.size()-20),b.size()));}
+    private void remoteLook(CommoditySpec s,Live l,Instant now,CommodityProviderState.Selection selection){
+        if(remote==null||storageBlocked||!k.enabled||!state.on||emergency()||!provider.current(selection)||selection.mode()!=CommodityProviderState.Mode.CLAUDE||hours==null||!hours.trading(now)||l.contract==null||l.quote==null||!l.quote.fresh(now,CommodityBroker.TRADED_WITHIN)||l.gates.stream().anyMatch(c->!c.passed()))return;
+        if(state.trades.stream().anyMatch(t->t.open()&&s.id().equals(t.commodity)))return;
+        var options=new ArrayList<CommodityMarketContext.Candidate>();
+        for(var c:remoteCandidates(s,l,now)){
+            var fill=CommodityPortfolio.fill(s,k,c.plan().side(),l.quote,l.unit,now);if(fill.price()==null)continue;
+            double entry=fill.price(),target=LabRules.target(c.plan(),entry,c.stop(),s);
+            if(LabRules.after(c.plan(),c.setup(),c.scene(),entry,c.stop(),target,k,labConfig).stream().anyMatch(x->!x.passed())||Risk.trade(s,k,c.plan().side(),entry,c.stop(),target,Math.max(k.targetR,c.plan().targetR()),Math.max(k.minNetR,c.plan().minNetR())).stream().anyMatch(x->!x.passed()))continue;
+            int side=c.plan().side(); double risk=Risk.loss(s,k,side,entry,c.stop());
+            if(state.trades.stream().anyMatch(x->Objects.equals(x.contractKey,l.contract.key())&&x.side==side&&Objects.equals(x.signalOrigin,c.setup().origin())))continue;
+            if(Risk.day(s,k,state.trades,now,risk).stream().anyMatch(x->!x.passed()))continue;
+            Double margin=l.marginAt.isBefore(now.minusSeconds(900))?null:side>0?l.marginBuy:l.marginSell;
+            var admission=CommodityPortfolio.check(k,state.trades,s,l.contract.key(),side,c.setup().origin(),entry,c.stop(),c.scene().t().s.atr[c.scene().i()],risk,margin,now);
+            if(admission.checks().stream().anyMatch(x->!x.passed()))continue;
+            options.add(new CommodityMarketContext.Candidate(c.plan(),c.setup(),c.scene(),entry,c.stop(),target,c.checks()));
+        }
+        if(options.isEmpty()){observe(s,now,"remote-preflight:"+l.looked,"Claude decision","BLOCK","No executable approved candidate after portfolio checks; no paid request",null);return;}
+        var bars=CommodityMarketContext.completed(l.bars,k.frame,now);var t=new Tech(bars,k.frame,labConfig.openingMinutes);int i=t.n-1;if(i<0||Duration.between(bars.get(bars.size()-1).time().plusSeconds(k.frame*60L),now).getSeconds()>120)return;
+        var market=new LinkedHashMap<String,Object>();market.put("indicators",CommodityMarketContext.indicators(t,i));market.put("orderBlockContext",com.marketai.strategy.OrderBlockContext.detect(bars,now,l.quote.last(),t.s.atr[i],k.frame));market.put("regime",Regime.read(t,i,k.adx(s.id())));market.put("buildup",l.buildup);market.put("flow",feed==null?null:feed.view(l.contract.key(),bars,t.s.atr[i],CommodityMarketContext.n(t.vwap[i])));
+        for(int frame:new int[]{5,15,30,60}){var base=frame==5&&k.frame!=5?l.context5:bars;var b=CommodityMarketContext.aggregate(base,frame==5&&k.frame!=5?5:k.frame,frame,now);if(!b.isEmpty()&&Duration.between(b.get(b.size()-1).time().plusSeconds(frame*60L),now).getSeconds()>frame*60L)b=List.of();market.put("candles"+frame,b.isEmpty()?null:tail(b));if(!b.isEmpty()){var tt=new Tech(b,frame,labConfig.openingMinutes);market.put("indicators"+frame,CommodityMarketContext.indicators(tt,tt.n-1));}}
+        market.put("quote",l.quote);market.put("changePct",l.previous==null||l.previous<=0?null:(l.quote.last()/l.previous-1)*100);market.put("gates",l.gates);market.put("remainingSessionMinutes",hours==null||hours.close()==null?null:Duration.between(now,hours.close()).toMinutes());market.put("portfolio",portfolio(now));
+        var recent=state.trades.stream().filter(x->s.id().equals(x.commodity)&&CommodityPortfolio.known(x)&&x.closedAt!=null&&!x.closedAt.isAfter(now)).sorted(Comparator.comparing((PaperTrade x)->x.closedAt).reversed()).limit(30).toList();
+        market.put("recentVerified",recent.stream().limit(8).map(x->mapOf("strategy",x.strategy,"provider",x.decidedBy,"regime",x.regime,"side",x.side,"netR",x.netR,"netInr",x.netInr,"exit",x.exitReason)).toList());
+        var history=new LinkedHashMap<String,List<PaperTrade>>();for(var x:recent)history.computeIfAbsent(x.strategy+"|"+x.regime+"|"+x.decidedBy,z->new ArrayList<>()).add(x);market.put("historicalPerformance",history.entrySet().stream().map(e->mapOf("group",e.getKey(),"count",e.getValue().size(),"net",e.getValue().stream().mapToDouble(x->x.netInr).sum())).toList());
+        market.put("ownSetup",mapOf("buy",signal(l.buy),"sell",signal(l.sell)));market.put("openTrades",state.trades.stream().filter(x->x.open()&&s.id().equals(x.commodity)).map(x->mapOf("id",x.id,"side",x.side,"entry",x.entry,"stop",x.stop,"target",x.target,"last",x.last)).toList());
+        var views=new ArrayList<Map<String,Object>>();for(var c:options){var v=new LinkedHashMap<>(c.view());if(ml!=null){var tmp=LabRules.trade(c.plan(),c.setup(),c.scene(),c.entry(),c.stop(),c.target(),now,k,labConfig,0,null);ml.opinion(c.plan(),tmp);v.put("mlProbability",tmp.probability);v.put("mlExpectedR",tmp.expectedR);v.put("mlModel",tmp.model);}views.add(v);}
+        var ctx=new CommodityMarketContext(l.contract.key()+"|"+l.looked,now,s.id(),l.contract,market,views);
+        String requestKey=selection.generation()+"|"+ctx.opportunity();if(state.providerDecisions.containsKey(requestKey))return;
+        // Reserve the evaluation durably before the paid request; restart cannot repeat the same generation/candle.
+        state.providerDecisions.put(requestKey,mapOf("opportunity",ctx.opportunity(),"commodity",s.id(),"generation",selection.generation(),"asked",now,"status","RESERVED","reason","Request reserved; outcome unavailable until recorded"));
+        while(state.providerDecisions.size()>2000)state.providerDecisions.remove(state.providerDecisions.keySet().iterator().next());dirty=true;save();if(storageBlocked)return;
+        remote.send(selection,ctx,options,()->remoteStillAllowed(s,selection,ctx,options));observe(s,now,ctx.opportunity(),"Claude decision","PENDING","Independent strategy candidates: "+options.size(),null);
+    }
+    private synchronized boolean remoteStillAllowed(CommoditySpec s,CommodityProviderState.Selection selection,CommodityMarketContext ctx,List<CommodityMarketContext.Candidate> options){
+        Instant now=clock.instant();var l=live.get(s.id());if(storageBlocked||!k.enabled||!state.on||emergency()||!provider.current(selection)||selection.mode()!=CommodityProviderState.Mode.CLAUDE||hours==null||!hours.trading(now)||l==null||l.contract==null||!ctx.opportunity().equals(l.contract.key()+"|"+l.looked)||l.quote==null||state.trades.stream().anyMatch(t->t.open()&&s.id().equals(t.commodity)))return false;
+        if(gates(s,l,now).stream().anyMatch(x->!x.passed()))return false;
+        var current=remoteCandidates(s,l,now);
+        for(var c:options){if(current.stream().noneMatch(x->x.plan().id().equals(c.plan().id())&&Objects.equals(x.setup().origin(),c.setup().origin())&&Math.abs(x.stop()-c.stop())<1e-8))continue;int side=c.plan().side();var f=CommodityPortfolio.fill(s,k,side,l.quote,l.unit,now);if(f.price()==null)continue;double entry=f.price(),risk=Risk.loss(s,k,side,entry,c.stop());
+            if(Risk.trade(s,k,side,entry,c.stop(),c.target(),Math.max(k.targetR,c.plan().targetR()),Math.max(k.minNetR,c.plan().minNetR())).stream().anyMatch(x->!x.passed())||Risk.day(s,k,state.trades,now,risk).stream().anyMatch(x->!x.passed()))continue;
+            Double margin=l.marginAt.isBefore(now.minusSeconds(900))?null:side>0?l.marginBuy:l.marginSell;
+            if(CommodityPortfolio.check(k,state.trades,s,l.contract.key(),side,c.setup().origin(),entry,c.stop(),c.scene().t().s.atr[c.scene().i()],risk,margin,now).checks().stream().allMatch(Check::passed))return true;
+        }return false;
+    }
+    /** Obtain a new executable quote outside the desk lock; final checks and durable reservation inside. */
+    void answers(Instant now) {
+        if(remote==null){for(var v:claude.due(now)){var s=CommoditySpec.ALL.stream().filter(x->x.name().equals(v.commodity)).findFirst().orElse(null);if(s==null)continue;synchronized(this){var l=live.get(s.id());if(l==null||l.series==null||l.quote==null||!claude.on())continue;act(s,l,v.decision,now);}}return;}
+        for(var r:remote.due(now)){
+            CommodityBroker.Quote q=null;if(!r.invalid&&r.answer!=null&&!r.answer.decision().equals("SKIP"))try{q=data.quotes(List.of(r.context.contract().key()),clock.instant()).get(r.context.contract().key());}catch(RuntimeException ignored){}
+            synchronized(this){String result=admitRemote(r,q,clock.instant());r.reason=result; if(!result.startsWith("Accepted"))r.status="REJECTED";state.providerDecisions.put(r.selection.generation()+"|"+r.context.opportunity(),r.view());while(state.providerDecisions.size()>2000)state.providerDecisions.remove(state.providerDecisions.keySet().iterator().next());dirty=true;save();}
+        }
+    }
+    private String admitRemote(CommodityRemote.Request r,CommodityBroker.Quote quote,Instant now){
+        if(r.invalid||storageBlocked||r.selection.mode()!=CommodityProviderState.Mode.CLAUDE||!provider.current(r.selection)||!state.on||!k.enabled||emergency())return "Provider changed, trading stopped or setup invalidated";
+        var answer=r.answer;if(answer==null||answer.decision().equals("SKIP"))return r.reason;
+        if(!now.isBefore(r.deadline)||!now.isBefore(answer.expires()))return "Approval expired before final execution";
+        var spec=CommoditySpec.of(r.context.commodity());var l=live.get(spec.id());if(l==null||l.contract==null||!l.contract.key().equals(r.context.contract().key())||l.series==null)return "Contract changed";
+        if(!r.context.opportunity().equals(l.contract.key()+"|"+l.looked))return "Completed candle changed";
+        see(l,quote);l.gates=gates(spec,l,now);if(l.gates.stream().anyMatch(c->!c.passed()))return "Current gate refused: "+l.gates.stream().filter(c->!c.passed()).map(Check::text).toList();
+        var original=r.candidates.stream().filter(c->c.plan().id().equals(answer.strategy())).findFirst().orElse(null);var c=remoteCandidates(spec,l,now).stream().filter(x->x.plan().id().equals(answer.strategy())).findFirst().orElse(null);
+        if(c==null||original==null||r.invalidCandidates.contains(answer.strategy())||!c.setup().origin().equals(original.setup().origin())||Math.abs(c.stop()-original.stop())>1e-8)return "Original technical setup no longer valid";
+        int side=c.plan().side();var fill=CommodityPortfolio.fill(spec,k,side,quote,l.unit,now);if(fill.price()==null)return fill.problem();double entry=fill.price();
+        if(side*(quote.last()-c.stop())<=0||side*((side>0?quote.bid():quote.ask())-c.stop())<=0||entry<answer.entryLow()||entry>answer.entryHigh()||side*(entry-c.stop())<=0||side*(original.target()-entry)<=0)return "Executable price outside approved zone or levels";
+        var all=new ArrayList<Check>(c.checks());all.addAll(l.gates);all.addAll(LabRules.after(c.plan(),c.setup(),c.scene(),entry,c.stop(),original.target(),k,labConfig));all.addAll(Risk.trade(spec,k,side,entry,c.stop(),original.target(),Math.max(k.targetR,c.plan().targetR()),Math.max(k.minNetR,c.plan().minNetR())));
+        boolean research=false;var account=state.trades;String key=l.contract.key()+"|"+side+"|"+c.setup().origin();
+        if(account.stream().anyMatch(t->key.equals(t.signalKey)||Objects.equals(t.contractKey,l.contract.key())&&t.side==side&&Objects.equals(t.signalOrigin,c.setup().origin())||t.open()&&spec.id().equals(t.commodity)))return "Duplicate setup or existing commodity position";
+        double risk=Risk.loss(spec,k,side,entry,c.stop());all.addAll(Risk.day(spec,k,account,now,risk));Double margin=l.marginAt.isBefore(now.minusSeconds(900))?null:side>0?l.marginBuy:l.marginSell;
+        var admission=CommodityPortfolio.check(k,account,spec,l.contract.key(),side,c.setup().origin(),entry,c.stop(),c.scene().t().s.atr[c.scene().i()],risk,margin,now);all.addAll(admission.checks());if(all.stream().anyMatch(x->!x.passed()))return "Final checks refused: "+all.stream().filter(x->!x.passed()).map(x->x.name()+": "+x.text()).toList();
+        Instant at=clock.instant();if(!at.isBefore(r.deadline)||!at.isBefore(answer.expires())||hours==null||!hours.trading(at)||!provider.current(r.selection)||Duration.between(quote.seenAt(),at).getSeconds()>=k.portfolioQuoteSeconds)return "Final admission expired";
+        var t=LabRules.trade(c.plan(),c.setup(),c.scene(),entry,c.stop(),original.target(),at,k,labConfig,admission.margin(),new LabRules.Quote4(quote.spreadPct(),Double.NaN));
+        t.id=String.format(research?"CR%05d":"C%05d",state.next++);t.version=CommodityRemote.VERSION+"/"+Plan.VERSION;t.contractKey=l.contract.key();t.contract=l.contract.symbol();t.expiry=l.contract.expiry();t.signalKey=key;t.decidedBy="CLAUDE";t.providerGeneration=r.selection.generation();t.providerModel=provider.model();t.opportunityId=r.context.opportunity();t.checks=List.copyOf(all);t.portfolioVersion=CommodityPortfolio.VERSION;t.marginSource=admission.marginSource();t.portfolioMarkAt=quote.seenAt();t.last=side>0?quote.bid():quote.ask();t.why=answer.reason();t.breakEvenAt=null;t.trail=null;t.exitRule=null;t.holdMinutes=null; // main desk and research use identical existing deterministic exits
+        account.add(t);try{journal.save(KEY,state);savedAt=at;dirty=true;}catch(RuntimeException e){account.remove(t);storageBlocked=true;return "Storage failure: no trade recorded";}
+        observe(spec,at,t.opportunityId,"Claude decision","PASS",answer.strategy()+" | "+answer.reason(),(double)Duration.between(r.context.asOf(),at).toMillis());return "Accepted "+(research?"independent paper research ":"main paper trade ")+t.id+" at "+entry+", stop "+t.stop+", target "+t.target;
     }
     private void refuse(CommoditySpec s, Live l, EmaFibStrategy.Decision d, String key, double entry, double target, List<Check> all, List<Check> bad, Instant now) {
         var r = state.refusals.stream().filter(x -> key.equals(x.key)).findFirst().orElse(null);
@@ -286,7 +424,7 @@ public class CommodityDesk {
 
     /* ---------- for the screen ---------- */
 
-    public synchronized void on(boolean on) { state.on = on; dirty = true; save(); for (var s : CommoditySpec.ALL) { var l = live.get(s.id()); l.gates = gates(s, l, clock.instant()); } }
+    public synchronized void on(boolean on) { if(remote!=null&&state.on!=on)remote.invalidate(); state.on = on; dirty = true; save(); for (var s : CommoditySpec.ALL) { var l = live.get(s.id()); l.gates = gates(s, l, clock.instant()); } }
     public InventoryWatch.State confirmReport(String type) { if (!type.equals("gas") && !type.equals("oil")) throw new IllegalArgumentException("Unknown report"); var v = inventory.confirmedByYou(type, clock.instant()); synchronized (this) { state.inventory = new HashMap<>(inventory.saved()); dirty = true; } return v; }
 
     /** Closed main-desk trades only; laboratory alternatives have separate results. */
@@ -301,11 +439,20 @@ public class CommodityDesk {
             int n=0; Instant last=null; for(var t:closed){if(!CommodityPortfolio.known(t)||t.netInr>=0)break;if(last==null)last=t.closedAt;n++;}
             if(n>0) { Instant until=last.plusSeconds(60L*k.portfolioCooldownMinutes); cooldowns.add(mapOf("commodity",s.name(),"side",side>0?"BUY":"SELL","streak",n,"until",until,"active",n>=k.portfolioConsecutiveLosses&&now.isBefore(until))); }
         }
-        return mapOf("version",CommodityPortfolio.VERSION,"capital",k.portfolioCapital,"dailyLimit",k.dailyLoss,"openRiskLimit",k.portfolioOpenRisk,"drawdownLimit",k.portfolioMaxDrawdown,"maxTrades",k.maxTradesPerDay,"maxPositions",k.portfolioMaxPositions,"snapshot",p,"cooldowns",cooldowns,"storageBlocked",loadFailed||storageBlocked,"historyNote","Main desk only. Equity/drawdown use retained history; earlier versions may have pruned old records. Missing margin reserves full notional. Research stays separate.");
+        var losses=new ArrayList<Map<String,Object>>(); for(var s:CommoditySpec.ALL){int n=CommodityPortfolio.lossesToday(state.trades,s.id(),now); losses.add(mapOf("commodity",s.name(),"losses",n,"limit",k.dailyLossesEach,"blocked",n>=k.dailyLossesEach));}
+        return mapOf("lossesToday",losses,"version",CommodityPortfolio.VERSION,"capital",k.portfolioCapital,"dailyLimit",k.dailyLoss,"openRiskLimit",k.portfolioOpenRisk,"drawdownLimit",k.portfolioMaxDrawdown,"maxTrades",k.maxTradesPerDay,"maxPositions",k.portfolioMaxPositions,"snapshot",p,"cooldowns",cooldowns,"storageBlocked",loadFailed||storageBlocked,"historyNote","Main desk only. Equity/drawdown use retained history; earlier versions may have pruned old records. Missing margin reserves full notional. Research stays separate.");
+    }
+    private Map<String,Object> providerReport(Instant now){
+        var day=now.atZone(MarketHours.IST).toLocalDate();var groups=new LinkedHashMap<String,List<PaperTrade>>();groups.put("OWN",state.trades.stream().filter(t->"OWN".equals(t.decidedBy)).toList());groups.put("CLAUDE",state.trades.stream().filter(t->"CLAUDE".equals(t.decidedBy)).toList());groups.put("HYBRID_CLAUDE_RESEARCH",List.copyOf(state.providerResearch));
+        var rows=new ArrayList<Map<String,Object>>();for(var e:groups.entrySet()){var verified=e.getValue().stream().filter(t->CommodityPortfolio.known(t)&&t.closedAt!=null&&t.closedAt.atZone(MarketHours.IST).toLocalDate().equals(day)).sorted(Comparator.comparing(t->t.closedAt)).toList();double net=0,peak=0,dd=0,pos=0,neg=0,rs=0;int wins=0,rn=0;for(var t:verified){net+=t.netInr;peak=Math.max(peak,net);dd=Math.max(dd,peak-net);if(t.netInr>0){wins++;pos+=t.netInr;}else neg-=t.netInr;if(t.netR!=null&&Double.isFinite(t.netR)){rs+=t.netR;rn++;}}
+            rows.add(mapOf("provider",e.getKey(),"verified",verified.size(),"open",e.getValue().stream().filter(PaperTrade::open).count(),"net",net,"winRate",verified.isEmpty()?null:100.0*wins/verified.size(),"expectancy",rn==0?null:rs/rn,"profitFactor",neg>0?pos/neg:null,"drawdown",dd));}
+        var pairs=new ArrayList<Map<String,Object>>();var own=new LinkedHashMap<String,PaperTrade>();for(var t:groups.get("OWN"))if(t.opportunityId!=null)own.putIfAbsent(t.opportunityId,t);var cl=new LinkedHashMap<String,PaperTrade>();for(var t:state.providerResearch)if(t.opportunityId!=null)cl.putIfAbsent(t.opportunityId,t);
+        var ids=new LinkedHashSet<>(own.keySet());ids.addAll(cl.keySet());for(String id:ids){var a=own.get(id);var b=cl.get(id);if(a==null&&b==null)continue;var at=a==null?b.openedAt:a.openedAt;if(at==null||!at.atZone(MarketHours.IST).toLocalDate().equals(day))continue;boolean ak=a!=null&&CommodityPortfolio.known(a),bk=b!=null&&CommodityPortfolio.known(b);pairs.add(mapOf("opportunity",id,"own",a==null?null:a.id,"claude",b==null?null:b.id,"ownNet",ak?a.netInr:null,"claudeNet",bk?b.netInr:null,"bothVerified",ak&&bk,"difference",ak&&bk?b.netInr-a.netInr:null));}
+        return mapOf("daily",rows,"pairs",pairs,"researchTrades",state.providerResearch.stream().sorted(Comparator.comparing((PaperTrade t)->t.openedAt).reversed()).limit(50).map(this::row).toList(),"decisions",state.providerDecisions.values().stream().skip(Math.max(0,state.providerDecisions.size()-30)).toList(),"note","Independent paper research is excluded from main P&L. Outcomes are not causal paired comparisons unless matched.");
     }
     public synchronized Map<String, Object> view() {
         var now = clock.instant(); var today = now.atZone(MarketHours.IST).toLocalDate(); var m = new LinkedHashMap<String, Object>(); var h = hours; var w = MarketHours.global(today, k);
-        m.put("now", now); m.put("enabled", k.enabled); m.put("on", state.on); m.put("paper", k.paper()); m.put("problem", problem); m.put("frame", k.frame); m.put("version", CrossStrategy.version(k.strategy));
+        m.put("decider", provider==null?(claude.on()?"CLAUDE":"OWN"):provider.selection().mode().name()); m.put("provider",providerView()); m.put("claude",remote==null?claude.view():remote.view()); m.put("providerResearch",providerReport(now)); m.put("now", now); m.put("enabled", k.enabled); m.put("on", state.on); m.put("paper", k.paper()); m.put("problem", problem); m.put("frame", k.frame); m.put("version", CrossStrategy.version(k.strategy));
         m.put("open", h != null && h.trading(now)); m.put("opens", h == null ? null : h.open()); m.put("closes", h == null ? null : h.close()); m.put("hoursNote", h == null ? "Not known yet" : h.note()); m.put("hoursConfirmed", h != null && h.confirmed());
         m.put("global", mapOf("from", w.from(), "to", w.to(), "in", w.in(now), "text", w.text()));
         m.put("inventory", List.of(inventory.state("gas", now), inventory.state("oil", now)));

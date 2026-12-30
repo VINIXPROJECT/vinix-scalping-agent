@@ -22,7 +22,7 @@ final class LabRules {
     /** Before the order: is this the right market for the rule, and is there anything to trade for? */
     static List<Check> before(Plan p, Family.Setup u, Scene x, double stop, CommodityConfig k, LabConfig c) {
         var l = new ArrayList<Check>(u.own()); var tune = c.tune.get(x.spec.id()); var f = p.family(); var m = x.t.of(p.side()); int i = x.i; double a = m.s.atr[i], price = m.s.c[i];
-        l.add(Check.of("Signal", true, u.why())); if (p.regime()) l.add(Check.of("Market type", f.fits(x.regime, p.side()), x.regime.label + (f.fits(x.regime, p.side()) ? "" : ": not a market for this strategy")));
+        l.add(Check.of("Signal", true, u.why())); if (p.gated()) l.addAll(RegimeGate.check(x.t, i, p.side(), p.gate(), c.tune.get(x.spec.id()).adxTrend, x.up).checks()); else if (p.regime()) l.add(Check.of("Market type", f.fits(x.regime, p.side()), x.regime.label + (f.fits(x.regime, p.side()) ? "" : ": not a market for this strategy")));
         l.add(stopCheck("Stop distance", p, u.price(), stop, a, k));
         if (!f.baseline) {
             l.add(volume(f, m, i, tune)); if (f != Family.RANGE && f != Family.SWEEP) { double e = Math.abs(price - m.e20[i]) / a; l.add(Check.of("Not too far gone", e <= tune.maxStretch, String.format(Locale.ROOT, "%.1f normal candles from the 20 EMA (limit %.1f)", e, tune.maxStretch))); }
@@ -51,7 +51,7 @@ final class LabRules {
 
     static PaperTrade trade(Plan p, Family.Setup u, Scene x, double entry, double stop, double target, Instant now, CommodityConfig k, LabConfig c, double margin, Quote4 q) {
         var s = x.spec; var t = new PaperTrade(); t.commodity = s.id(); t.name = s.name(); t.strategy = p.family().label; t.version = Plan.VERSION; t.configId = p.id(); t.family = p.family().id; t.side = p.side(); t.frame = p.frame(); t.quantity = "1 lot (" + s.lot() + ")"; t.perPoint = s.perPoint();
-        t.signalAt = x.t.end(u.i()); t.openedAt = now; t.checkedTo = now; t.signalPrice = u.price(); t.entry = t.last = t.best = entry; t.initialStop = t.stop = stop; t.target = target; t.risk = p.side() * (entry - stop); t.riskInr = Risk.loss(s, k, p.side(), entry, stop); t.plannedCosts = Risk.directionalCosts(s, k, p.side(), entry, target);
+        t.signalAt = x.t.end(u.i()); t.signalOrigin = u.origin(); t.openedAt = now; t.checkedTo = now; t.signalPrice = u.price(); t.entry = t.last = t.best = entry; t.initialStop = t.stop = stop; t.target = target; t.risk = p.side() * (entry - stop); t.riskInr = Risk.loss(s, k, p.side(), entry, stop); t.plannedCosts = Risk.directionalCosts(s, k, p.side(), entry, target);
         t.breakEvenAt = p.breakEvenR(); t.trail = p.trail(); t.exitRule = p.exit().equals("none") ? null : p.exit(); t.holdMinutes = p.holdMinutes(); t.regime = x.regime.name(); t.event = x.event; t.daysToExpiry = x.daysToExpiry; t.marginInr = margin; t.atr = x.t.s.atr[x.i]; t.why = u.why(); Double g = x.flow == null ? null : x.flow.of(p.side()).agree(); t.flowAgreed = g == null ? null : g > 0; t.facts = facts(p, x, entry, stop, target, k, q);
         // Extra research fact, deliberately not added to the fixed ML feature vector/schema.
         if (x.i >= k.buildupBars && t.atr > 0) {

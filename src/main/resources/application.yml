@@ -96,17 +96,24 @@ safety:
     off-days: ${MARKETAI_LOSS_STREAK_OFF_DAYS:1}   # full trading days off after the day of the last loss
 
 ai:
-  analysis-provider: ${AI_ANALYSIS_PROVIDER:LOCAL}   # LOCAL disables language-model calls; CLAUDE / OPENAI / OLLAMA / AUTO optional
-  research-provider: ${AI_RESEARCH_PROVIDER:LOCAL}
+  analysis-provider: LOCAL   # free deterministic explanation only
+  research-provider: LOCAL
+  commodity:
+    provider: ${AI_COMMODITY_PROVIDER:LOCAL} # Independent MCX selection: LOCAL / CLAUDE. Never arms trading.
+  provider-budget:
+    index-calls: ${AI_INDEX_API_ATTEMPTS:30}
+    commodity-calls: ${AI_COMMODITY_API_ATTEMPTS:30}
+    total-calls: ${AI_TOTAL_API_ATTEMPTS:60}
+    model-prices: ${AI_CLAUDE_MODEL_PRICES:} # model=inputUSDPerMillion:outputUSDPerMillion; separate models with semicolon; blank means unknown
   trader:
-    provider: ${AI_TRADER_PROVIDER:LOCAL}   # LOCAL = Java paper agents; CLAUDE / OPENAI / AUTO opt into remote inference
+    provider: ${AI_TRADER_PROVIDER:LOCAL}   # LOCAL = Java paper agents; CLAUDE = main paper scalper only
     idea-minutes: 20              # AI trader: how often it proposes its own trades (09:30-14:30); uses openai.api-key / openai.model
     require-proof: ${AI_TRADER_PROOF:true}   # true = the AI judge and its own ideas place real orders only after 20 verified paper trades that made money; false = no proof needed
   scalper:                       # AI scalper: the AI reads 1-minute EMA9/EMA21, DEMA, VWAP and price action and decides call buys on NIFTY, BANKNIFTY, SENSEX
     enabled: ${AI_SCALPER:true}  # needs the AI mode to be Shadow or Live (Paper/Semi/Full all run it); orders only in Full with live orders on
     min-confidence: 0.55         # the AI's own chance estimate must be at least this
     cooldown-minutes: 3          # per index: at most one look this often
-    max-calls-per-day: 60        # AI looks per day, all indices together
+    max-calls-per-day: 30        # AI looks per day, all indices together
     max-trades-per-underlying: 4 # calls taken per index per day
     max-open: 2                  # open AI scalps at once
     look-every-candle: ${AI_SCALPER_EVERY_CANDLE:true}  # true = the AI looks at every new 5-minute candle (cooldown and daily cap still apply); false = only when an event such as a VWAP reclaim fires
@@ -118,7 +125,7 @@ ai:
     min-option-volume: 1000      # an option traded less than this (quantity) today is not offered to the AI scalper
   local:                         # the free Java scalper (AI_TRADER_PROVIDER=LOCAL), paper only
     model-dir: ${AI_LOCAL_MODEL_DIR:data/local-ml}   # trades.json and skipped.json for training; approved.json is a model you approved yourself
-    comparison-enabled: ${AI_LOCAL_COMPARISON:false}   # with AI_TRADER_PROVIDER=HYBRID: up to 3 paid Claude looks a day, followed on paper next to the local result
+    comparison-enabled: false   # paid research permanently disabled
   context:
     minutes: ${AI_CONTEXT_MINUTES:30}   # context agent (shadow only): how often it labels the underlyings Go / Caution / Skip (09:20-14:30)
   picker:
@@ -335,7 +342,11 @@ commodity:
   mode: paper                   # the only mode in this phase; any other word stops new trades (it does not switch real orders on)
   telegram: ${COMMODITY_TELEGRAM:true}
   candle-minutes: ${COMMODITY_CANDLE_MINUTES:15}  # 5 or 15 (was 5 until 29 Dec 2026)
-  strategy: ${COMMODITY_STRATEGY:ema-cross-both}   # ema-cross-both = buy after a cross above the 50 EMA, sell after a cross below it; confirmed by a candle or a return to the crossing price. The stop is behind the 50 EMA: just below the line for a buy, just above it for a sell (since 30 Dec 2026)
+  strategy: ${COMMODITY_STRATEGY:ema-cross-regime}   # ema-cross-regime = ema-cross-both, but a buy only in a confirmed up trend and a sell only in a confirmed down trend (Market type agent).
+  regime:
+    allow-breakout: ${COMMODITY_REGIME_BREAKOUT:false}          # true = crosses are also taken while the market is breaking out
+    allow-high-volatility: ${COMMODITY_REGIME_JUMPY:false}      # true = crosses are also taken in a very jumpy market
+  # old line kept for reference: strategy ema-cross-both   # ema-cross-both = buy after a cross above the 50 EMA, sell after a cross below it; confirmed by a candle or a return to the crossing price. The stop is behind the 50 EMA: just below the line for a buy, just above it for a sell (since 30 Dec 2026)
                                 # ema-cross-both-close = the same, but the stop is the close of the crossing candle; ema-cross = that stop and buy only (until 30 Dec 2026)
                                 # ema-fib = the older rules (buy and sell, with momentum, volume and Fibonacci). "confirm", "fibonacci" and "stop.structure-candles" below are only for those
   lab:                          # 132 baseline plans and optional research variants, independent paper accounts
@@ -402,7 +413,7 @@ commodity:
     per-trade: ${COMMODITY_RISK:3000}            # INR, most that one lot may lose at the stop, costs included
     daily-loss: ${COMMODITY_DAILY_LOSS:6000}     # INR, then no new trades until the next day
     # per-trade-gold: 5000      # a different limit for one commodity: gold, natgas, zinc, crude
-    max-cost-share: ${COMMODITY_MAX_COST_SHARE:0.50}   # costs may be at most this part of the risk (was 0.25 until 29 Dec 2026)
+    max-cost-share: ${COMMODITY_MAX_COST_SHARE:0.25}   # charges plus expected slippage at the stop may be at most this part of the risk. Back to 0.25 on 30 Dec 2026: it was raised to 0.50 on 29 Dec without a test
     trades-per-day: 6
     trades-per-commodity: 3
     wait-after-loss-minutes: 30
@@ -413,6 +424,7 @@ commodity:
     max-drawdown: ${COMMODITY_PORTFOLIO_DRAWDOWN:20000}
     max-positions: 2
     max-same-group: 1
+    daily-losses-per-commodity: ${COMMODITY_DAILY_LOSSES_EACH:2}   # losing trades per commodity per day, buys and sells together; then no new entry there until the next trading day
     consecutive-losses: 2
     cooldown-minutes: ${COMMODITY_PORTFOLIO_COOLDOWN:30}
     invalidation-atr: 0.5

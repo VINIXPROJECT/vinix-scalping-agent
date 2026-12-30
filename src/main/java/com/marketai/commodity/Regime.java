@@ -10,6 +10,9 @@ public enum Regime {
     /** The same market seen by a seller. */
     Regime mirror() { return this == TREND_UP ? TREND_DOWN : this == TREND_DOWN ? TREND_UP : this; }
 
+    /** The ADX a trend needs when nothing is set: the same number for the main desk and the lab (commodity.lab.<id>.adx-trend changes both). */
+    static double adxDefault(String id) { return "NATGAS".equals(id) ? 24 : 22; }
+
     /** adxTrend = how strong a trend must be (ADX). Jumpy and quiet compare the candle size with the last 200 candles. */
     static Regime read(Tech t, int i, double adxTrend) {
         if (i < Tech.WARM || !Double.isFinite(t.adx[i]) || !Double.isFinite(t.atrPct[i]) || !Double.isFinite(t.slope[i])) return UNKNOWN;

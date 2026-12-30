@@ -45,6 +45,6 @@ class NatGas2DeskTest {
     }
     @Test void theNormalNaturalGasMiniIsUntouched() {
         assertEquals("Natural Gas Mini", CommoditySpec.of("NATGAS").name()); assertEquals(4, CommoditySpec.ALL.size(), "Mini-2 is not one of the desk's commodities");
-        assertEquals(CrossStrategy.BOTH, new CommodityConfig().strategy);
+        assertEquals(CrossStrategy.REGIME, new CommodityConfig().strategy);
     }
 }

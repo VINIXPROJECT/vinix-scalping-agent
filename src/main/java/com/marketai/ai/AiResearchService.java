@@ -9,7 +9,7 @@ import java.util.*;
 
 @Service
 public class AiResearchService {
-    private final WebClient openai, ollama, claude;
+    private final WebClient openai, ollama;
     private final String key, openModel, localModel, claudeKey, claudeModel;
     private final String analysisProvider, researchProvider;
     private volatile boolean quotaExhausted;
@@ -24,8 +24,7 @@ public class AiResearchService {
             @Value("${anthropic.api-key:}") String claudeKey,
             @Value("${anthropic.analysis-model:claude-sonnet-5-6}") String claudeModel) {
         this.key=key; this.openModel=openModel; this.localModel=localModel; this.claudeKey=claudeKey; this.claudeModel=claudeModel;
-        this.analysisProvider=validate(analysisProvider,!claudeKey.isBlank(),"OLLAMA"); this.researchProvider=validate(researchProvider,!claudeKey.isBlank(),"OPENAI");
-        claude=AiHttp.client("https://api.anthropic.com/v1");
+        this.analysisProvider="LOCAL"; this.researchProvider="LOCAL"; // lab/explanation never calls a paid provider, regardless of environment
         openai=AiHttp.client("https://api.openai.com/v1");
         ollama=WebClient.builder().baseUrl(localUrl).build();
     }
@@ -46,19 +45,14 @@ public class AiResearchService {
         return Map.of("analysisProvider",analysisProvider,"researchProvider",researchProvider,"ollamaModel",localModel,"openaiModel",openModel,"openaiKeyConfigured",!key.isBlank(),"openaiQuotaExhausted",quotaExhausted,"claudeModel",claudeModel,"claudeKeyConfigured",!claudeKey.isBlank());
     }
     private String call(String provider,String task,String data,Duration timeout) {
-        if(provider.equals("LOCAL")) return "Local mode: use the Java trade rationale and audit; language-model research disabled.";
+        if(provider.equals("LOCAL")||provider.equals("CLAUDE")) return "Local mode: use the Java trade rationale and audit; language-model research disabled.";
         try {
             if(provider.equals("OPENAI") && (key.isBlank()||quotaExhausted)) return "OpenAI unavailable: "+(quotaExhausted?"API credits exhausted; recharge and restart.":"API key missing.");
             if(provider.equals("CLAUDE")&&claudeKey.isBlank()) return "Claude unavailable: ANTHROPIC_API_KEY missing.";
             var messages=List.of(Map.of("role","system","content",RULES+" "+task),Map.of("role","user","content",data));
             Map<?,?> response;
             Object content;
-            if(provider.equals("CLAUDE")) {
-                final var claudeBody=ClaudeApi.body(claudeModel,RULES+" "+task,data,600,"low");
-                response=AiHttp.withRetry(()->claude.post().uri("/messages").header("x-api-key",claudeKey).header("anthropic-version","2023-06-01")
-                        .bodyValue(claudeBody).retrieve().bodyToMono(Map.class).block(timeout),1500);
-                content=ClaudeApi.text(response); // the first part of an answer can be a thinking part
-            } else if(provider.equals("OLLAMA")) {
+            if(provider.equals("OLLAMA")) {
                 response=ollama.post().uri("/api/chat").bodyValue(Map.of("model",localModel,"stream",false,"messages",messages,"options",Map.of("temperature",0.1,"num_predict",250))).retrieve().bodyToMono(Map.class).block(timeout);
                 content=((Map<?,?>)response.get("message")).get("content");
             } else {

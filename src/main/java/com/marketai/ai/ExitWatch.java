@@ -160,13 +160,7 @@ public class ExitWatch {
                 d.put("prevDayHigh", c.prevHigh()); d.put("prevDayLow", c.prevLow());
             }
         } catch (RuntimeException e) { health.fail(PART, p.label(), "reading the candles", e); }
-        String task = """
-                You are the exit watcher on a small intraday options crew. One trade is open and its stop and target are already in place. Your only job: say whether
-                the picture has CLEARLY turned against the trade so that leaving now is better than waiting for the stop. Typical signs: the underlying has lost VWAP and both EMAs
-                turned against the trade, or strong candles are closing against it. A normal pullback, a quiet candle or a small loss is NOT a reason: answer HOLD.
-                You cannot move or remove a stop, change the target, add to the trade or open a new one. When unsure, answer HOLD. Use only the facts given.
-                Schema: {"action":"HOLD"|"EXIT","reason":"<=25 words"}""";
-        var r = ai.local() ? new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("action",LocalAgents.exit(d)?"EXIT":"HOLD").put("reason","Local exit: adverse EMA and average-price alignment") : ai.crewCall(task, d, 300, ClaudeApi.Job.WATCH);
+        var r = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("action",LocalAgents.exit(d)?"EXIT":"HOLD").put("reason","Local exit: adverse EMA and average-price alignment");
         if (r == null) return;
         if (!wantsExit(r)) { synchronized (this) { holds++; } return; }
         var a = new Advice(now, p.id(), p.label(), p.direction(), p.real(), uNow, premium, reasonOf(r), p.optionKey());
@@ -174,13 +168,6 @@ public class ExitWatch {
             var after = ticks.fresh(p.optionKey());
             if (after != null && after.bid().signum() > 0) shadow.exitAdvice(p.id(), after.bid().doubleValue(), a.reason, Instant.now());
         } catch (RuntimeException e) { health.fail(PART, p.label(), "writing the advice down", e); }
-        boolean ce = "CE".equals(p.direction());
-        if (!ai.local() && p.real() && brain.mode() == CrewBrain.Mode.LIVE) {
-            boolean moved = false;
-            try { moved = ledger.raiseUnderlyingStop(p.id(), tightenedStop(ce, uNow)); } catch (RuntimeException e) { health.fail(PART, p.label(), "moving the exit level", e); }
-            a.acted = moved;
-            try { telegram.send("EXIT WATCH: the AI asked to leave " + p.label() + " early" + (moved ? " and the exit has been triggered." : " (the exit level was already at or past the price).") + " Reason: " + a.reason); } catch (RuntimeException e) { health.fail(PART, p.label(), "sending the message", e); }
-        }
         synchronized (this) { advices.add(a); while (advices.size() > KEEP) advices.remove(0); }
     }
 
