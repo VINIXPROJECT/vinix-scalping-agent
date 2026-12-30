@@ -34,12 +34,14 @@ public final class Risk {
 
     /** The day and the open trades. The size never changes after a loss; a losing trade only brings a pause. */
     static List<Check> day(CommoditySpec s, CommodityConfig k, List<PaperTrade> all, Instant now, double newLoss) {
-        var l = new ArrayList<Check>(); var today = now.atZone(IST).toLocalDate(); double net = 0, open = 0; int n = 0, each = 0; boolean busy = false; Instant lost = null;
+        var l = new ArrayList<Check>(); var today = now.atZone(IST).toLocalDate(); double net = 0, open = 0; int n = 0, each = 0; boolean busy = false, unknown = false; Instant lost = null;
         for (var t : all) {
+            if(t.openedAt==null || !t.open()&&t.closedAt==null){unknown=true;continue;}
             if (Account.openAt(t, now)) { open += t.stopAtEntry ? t.plannedCosts : t.riskInr; if (t.commodity.equals(s.id())) busy = true; }
-            else if (t.closedAt != null && !t.closedAt.isAfter(now) && t.closedAt.atZone(IST).toLocalDate().equals(today)) { net += t.netInr; if (t.commodity.equals(s.id()) && t.netInr < 0 && (lost == null || t.closedAt.isAfter(lost))) lost = t.closedAt; }
+            else if (t.closedAt != null && !t.closedAt.isAfter(now) && t.closedAt.atZone(IST).toLocalDate().equals(today)) { if(t.netInr==null||!Double.isFinite(t.netInr)){unknown=true;continue;} net += t.netInr; if (t.commodity.equals(s.id()) && t.netInr < 0 && (lost == null || t.closedAt.isAfter(lost))) lost = t.closedAt; }
             if (t.openedAt.atZone(IST).toLocalDate().equals(today)) { n++; if (t.commodity.equals(s.id())) each++; }
         }
+        if(unknown)l.add(Check.unknown("Account history","One or more trade outcomes or timestamps are unavailable"));
         l.add(Check.of("One lot, no open trade", !busy, busy ? "A trade in " + s.name() + " is already open" : "One lot of " + s.lot()));
         double left = k.dailyLoss + Math.min(0, net) - open;
         l.add(net <= -k.dailyLoss ? Check.of("Daily loss limit", false, "Reached: " + inr(-net) + " lost today. No new trades until tomorrow") : Check.of("Daily loss limit", newLoss <= left, inr(Math.max(0, left)) + " of " + inr(k.dailyLoss) + " left today" + (open > 0 ? " with the open trades counted" : "")));

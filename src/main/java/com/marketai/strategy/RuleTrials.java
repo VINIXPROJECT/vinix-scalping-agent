@@ -15,7 +15,7 @@ import java.util.*;
 public final class RuleTrials {
     private RuleTrials() {}
     /** The rules of now are part of the name, so another version starts a record of its own. */
-    public static final String VERSION = "scalp-rules-v2/" + LocalAgents.VERSION;
+    public static final String VERSION = "scalp-rules-v2/" + LocalAgents.ENTRY;
     static final int NEEDED = 50, DAYS = 10;
     public static final double BOUGHT = 1, APART = .5, REFUSED = 0;
     /** The minute the setup was seen: two purchases of the same move in the same minute are one setup. */

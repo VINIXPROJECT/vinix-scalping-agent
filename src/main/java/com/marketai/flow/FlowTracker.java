@@ -125,7 +125,7 @@ public class FlowTracker {
     static double step(double price) { return Math.max(5, Math.pow(10, Math.floor(Math.log10(price * 100 * 0.0005)))); }
 
     /** +1 a buyer was in a hurry, -1 a seller, 0 unknown. bid and ask are the quote BEFORE this trade. Pure. */
-    static int side(double ltp, double bid, double ask, double lastPrice, int lastDir) {
+    public static int side(double ltp, double bid, double ask, double lastPrice, int lastDir) {
         if (ask > 0 && ltp >= ask) return 1;
         if (bid > 0 && ltp <= bid) return -1;
         if (bid > 0 && ask > bid) { double mid = (bid + ask) / 2; if (ltp > mid) return 1; if (ltp < mid) return -1; }

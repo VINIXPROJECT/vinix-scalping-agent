@@ -39,6 +39,10 @@ public class ShadowTracker {
         public boolean trailHit, trailTracked;
         public double trailExitPx, rTrail;
         public Instant created, timeStop, closed;
+        /** True = no time limit: it ends at its stop or its target, and timeStop is only the end of the trading day. followUntil: when the option has been sold already, the index is watched this long for the record. */
+        public boolean levelsOnly; public Instant followUntil;
+        /** Bought and not sold yet. A trade whose option has left at its own stop or target is over, although the index is still watched. */
+        public boolean holding() { return "OPEN".equals(status) && asTradedOutcome == null; }
         public int quantity;
         /** Lots at the entry; 0 in older records. */
         public int lots;
@@ -63,6 +67,10 @@ public class ShadowTracker {
         /** The option result as the live broker rules would have made it: the option's own stop or target counts too, whichever comes first. r and pnlInr above stay on the index levels. */
         public String asTradedOutcome;
         public double asTradedExit, asTradedPnlInr;
+        // Optional observational evidence from the first actual premium exit, not the later underlying follow-up.
+        public Instant actualExitAt;
+        public Double actualExitIv, actualUnderlyingExit, actualBestUnderlying, actualWorstUnderlying, bestPremiumBid, worstPremiumBid;
+        public Boolean portfolioAdmitted; public String portfolioReason, portfolioConfig; public Double portfolioPlannedLoss;
         public boolean asTradedKnown;
         /** What the trailing stop would have made in rupees (option bid at the moment it was hit). */
         public double trailExitPremium, trailPnlInr;
@@ -245,9 +253,10 @@ public class ShadowTracker {
         save();
     }
 
+    private Instant lastEvidenceCheckpoint=Instant.EPOCH;
     @Scheduled(scheduler="protection",fixedDelay = 5000)
     public synchronized void update() {
-        boolean changed = false;
+        boolean changed = false, sampled = false;
         Instant now = Instant.now();
         int bad = 0;
         for (Shadow s : items) try { // an error with one trade never keeps the others from their stop, target or time
@@ -264,8 +273,15 @@ public class ShadowTracker {
             if (s.sellKey == null && s.asTradedOutcome == null && s.premiumStop > 0 && s.premiumTarget > 0) { // the option's own levels, as the broker would act on them
                 var o = ticks.fresh(s.optionKey);
                 double bid = o == null ? 0 : o.bid().doubleValue();
+                if (bid > 0 && !isStale(o, now)) {
+                    sampled=true;
+                    s.bestPremiumBid = s.bestPremiumBid == null ? bid : Math.max(s.bestPremiumBid, bid);
+                    s.worstPremiumBid = s.worstPremiumBid == null ? bid : Math.min(s.worstPremiumBid, bid);
+                    s.actualBestUnderlying = s.actualBestUnderlying == null ? px : ce ? Math.max(s.actualBestUnderlying, px) : Math.min(s.actualBestUnderlying, px);
+                    s.actualWorstUnderlying = s.actualWorstUnderlying == null ? px : ce ? Math.min(s.actualWorstUnderlying, px) : Math.max(s.actualWorstUnderlying, px);
+                }
                 String hit = premiumHit(bid, s.premiumStop, s.premiumTarget);
-                if (hit != null) { asTraded(s, hit, bid); changed = true; }
+                if (hit != null) { asTraded(s, hit, bid); actualExitEvidence(s, o, px, now); changed = true; }
             }
             if (s.sellKey == null && s.underlyingStop != s.underlyingEntry) {
                 s.bestUnderlying = s.bestUnderlying == 0 ? px : (ce ? Math.max(s.bestUnderlying, px) : Math.min(s.bestUnderlying, px));
@@ -282,11 +298,17 @@ public class ShadowTracker {
             }
             if (ce ? px <= s.underlyingStop : px >= s.underlyingStop) out = "Stop";
             else if (ce ? px >= s.underlyingTarget : px <= s.underlyingTarget) out = "Target";
-            else if (!now.isBefore(s.timeStop) || !Candles.isSession(now)) out = "Time stop";
+            else out = over(s, now, Candles.isSession(now));
             if (out != null) { close(s, out, px, now); changed = true; }
         } catch (RuntimeException e) { bad++; health.fail("Paper exits", s.symbol == null ? s.underlyingSymbol : s.symbol, "following an open trade", e); }
         if (bad == 0) health.ok("Paper exits", 5);
-        if (changed) save();
+        if (changed || sampled && java.time.Duration.between(lastEvidenceCheckpoint,now).toSeconds()>=30) { save(); lastEvidenceCheckpoint=now; }
+    }
+
+    /** What ends a trade when neither level was reached: "Time stop", "Day end", or null. Without a time limit only the end of the day does, or, once the option is sold, the end of the watch for the record. Pure. */
+    static String over(Shadow s, Instant now, boolean session) {
+        if (!s.levelsOnly) return !now.isBefore(s.timeStop) || !session ? "Time stop" : null;
+        if (!now.isBefore(s.timeStop) || !session) return "Day end"; return s.asTradedOutcome != null && s.followUntil != null && !now.isBefore(s.followUntil) ? "Sold" : null;
     }
 
     /** Keeps watching the index for 30 minutes after a stop. Returns true when something new was learned. */
@@ -337,6 +359,38 @@ public class ShadowTracker {
         s.asTradedOutcome = outcome; s.asTradedExit = exit; s.asTradedPnlInr = net(s, exit) * s.riskScale; s.asTradedKnown = true;
     }
 
+    private void actualExitEvidence(Shadow s, com.marketai.domain.MarketTick o, double px, Instant now) {
+        if (!s.asTradedKnown || isStale(o, now) || o.exchangeTime()==null || java.time.Duration.between(o.exchangeTime(),now).abs().toMillis()>10000 || java.time.Duration.between(o.receivedTime(),now).abs().toMillis()>5000) return;
+        s.actualExitAt=now; s.actualUnderlyingExit=Double.isFinite(px)&&px>0?px:null;
+        s.actualExitIv=o.iv()!=null&&o.iv().signum()>0?o.iv().doubleValue():null;
+        reviewEvent(s,now);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.marketai.crew.AgentIntelligence agentIntelligence;
+    private void reviewEvent(Shadow s,Instant now) {
+        if(agentIntelligence==null||s.id==null||s.sellKey!=null)return;
+        try{String id="index-trade:"+s.id;Instant at=s.actualExitAt==null?now:s.actualExitAt;long from=System.nanoTime();var r=com.marketai.crew.PostTradeAnalysis.index(s,items);
+            agentIntelligence.record(id,at,s.underlyingSymbol,"Exit management",s.strategy,s.actualExitAt==null?"UNAVAILABLE":"INFO",Objects.toString(r.outcome(),"unknown")+" | "+r.quality(),null);
+            agentIntelligence.record(id,at,s.underlyingSymbol,"Post-trade analysis",s.strategy,"INFO",r.findings().stream().map(x->x.category()+": "+x.confidence()).collect(java.util.stream.Collectors.joining(", ")),(System.nanoTime()-from)/1e6);
+        }catch(RuntimeException e){health.fail("Agent intelligence",s.symbol,"post-trade review",e);}
+    }
+    /** Record a separate paper-policy decision against the same already tracked research fill. Never place an order. */
+    public synchronized com.marketai.crew.PortfolioStudy.Decision portfolio(UUID id, com.marketai.broker.RiskLimits limits, Instant now, String finalProblem) {
+        var s=items.stream().filter(x->id.equals(x.id)).findFirst().orElse(null);if(s==null)return null;
+        if(s.portfolioAdmitted!=null)return null;
+        var d=com.marketai.crew.PortfolioStudy.decide(s,items,limits,now);if(finalProblem!=null&&d.admitted())d=new com.marketai.crew.PortfolioStudy.Decision(false,finalProblem,d.plannedLoss(),d.realized(),d.reserved(),d.trades());s.portfolioAdmitted=d.admitted();s.portfolioReason=d.reason();s.portfolioPlannedLoss=d.plannedLoss();s.portfolioConfig=limits.toString()+"; one correlated position; cooldown 15m; range stop proxy 30m; strict same-fill v1";
+        try{journal.save("shadow-trades-v1",new Snapshot(List.copyOf(items)));}catch(RuntimeException e){s.portfolioAdmitted=false;s.portfolioReason="Portfolio decision could not be persisted";health.fail("Agent intelligence",s.symbol,"persisting portfolio",e);return new com.marketai.crew.PortfolioStudy.Decision(false,s.portfolioReason,d.plannedLoss(),d.realized(),d.reserved(),d.trades());}return d;
+    }
+    /** Build reports while holding the tracker lock: callers never inspect mutable positions concurrently. */
+    public synchronized Map<String,Object> intelligence(Instant now) {
+        var today=Candles.day(now);
+        var closed=items.stream().filter(s->"CLOSED".equals(s.status)&&s.sellKey==null&&s.created!=null&&s.closed!=null).toList();
+        var review=items.stream().filter(s->s.sellKey==null&&s.created!=null&&(s.actualExitAt!=null||"CLOSED".equals(s.status)&&s.closed!=null))
+            .filter(s->Candles.day(s.actualExitAt!=null?s.actualExitAt:s.closed).equals(today))
+            .map(s->com.marketai.crew.PostTradeAnalysis.index(s,items)).toList();
+        var out=new LinkedHashMap<String,Object>();out.put("contribution",com.marketai.crew.ContributionReport.report(closed));out.put("portfolio",com.marketai.crew.PortfolioStudy.report(items,now));out.put("daily",com.marketai.crew.PostTradeAnalysis.daily(review));out.put("reviews",review.stream().sorted(Comparator.comparing(com.marketai.crew.PostTradeAnalysis.Review::closed).reversed()).limit(100).toList());return out;
+    }
+
     private void close(Shadow s, String outcome, double px, Instant now) {
         s.status = "CLOSED"; s.outcome = outcome; s.closed = now;
         if (!Double.isNaN(px)) {
@@ -357,7 +411,7 @@ public class ShadowTracker {
                     s.pnlInrOneLot = (s.exitPremium - s.entry) * s.quantity - cost.roundTrip(s.entry, s.exitPremium, s.quantity);
                     s.pnlInr = s.pnlInrOneLot * s.riskScale;
                     s.pnlKnown = true;
-                    if (s.asTradedOutcome == null && !s.exitStale) asTraded(s, outcome, s.exitPremium);
+                    if (s.asTradedOutcome == null && !s.exitStale) { asTraded(s, outcome, s.exitPremium); actualExitEvidence(s, o, px, now); }
                     if (s.trailTracked && !s.trailHit && !s.exitStale) { s.trailExitPremium = s.exitPremium; s.trailPnlInr = s.pnlInr; s.trailPnlKnown = true; }
                 }
             } else {
@@ -372,6 +426,7 @@ public class ShadowTracker {
                 }
             }
         }
+        reviewEvent(s,now);
     }
 
     /**
@@ -478,6 +533,8 @@ public class ShadowTracker {
         s.riskStatus = status; s.riskReason = reason == null || reason.length() <= 300 ? reason : reason.substring(0, 300); s.capitalAtEntry = capital; s.intent = intent; s.overBudget = overBudget; save();
     }
     public synchronized void crossLast(String tag, String id) { if (!items.isEmpty()) { var s = items.get(items.size() - 1); s.crossTag = tag; s.crossId = id; save(); } }
+    /** The last trade has no time limit. minutes: how long the index is still watched after the option has been sold. */
+    public synchronized void levelsOnlyLast(int minutes) { if (items.isEmpty()) return; var s = items.get(items.size() - 1); s.levelsOnly = true; s.followUntil = s.created.plusSeconds(60L * minutes); save(); }
     public synchronized void paperHoursLast() { if (!items.isEmpty()) { items.get(items.size() - 1).paperHours = true; save(); } }
     public synchronized void paperLimitLast() { if (!items.isEmpty()) { items.get(items.size() - 1).paperLimit = true; save(); } }
     public synchronized void whyLast(String why) { if (items.isEmpty()) return; items.get(items.size() - 1).why = why == null || why.length() <= 600 ? why : why.substring(0, 600); }
@@ -527,7 +584,7 @@ public class ShadowTracker {
     static boolean otherIndexOpen(List<Shadow> all, String underlyingKey) {
         if (underlyingKey == null || !underlyingKey.contains("_INDEX|")) return false;
         for (var s : all) {
-            if (!"OPEN".equals(s.status) || s.underlyingKey == null || isCrewCopy(s.strategy)) continue; // a copy that only scores an agent is not a position
+            if (!s.holding() || s.underlyingKey == null || isCrewCopy(s.strategy)) continue; // an option sold at its own stop or target no longer blocks; a copy that only scores an agent is not a position
             if (s.underlyingKey.contains("_INDEX|") && !s.underlyingKey.equals(underlyingKey)) return true;
         }
         return false;
@@ -632,13 +689,13 @@ public class ShadowTracker {
     /** A copy that only compares rules on the same setups. Many of them can come from one trade idea. */
     static boolean copy(String strategy) { return com.marketai.flow.FlowResearch.research(strategy) || com.marketai.ai.AiTrader.LAB_RULES.equals(strategy) || com.marketai.ai.AiTrader.COMPARE.equals(strategy) || strategy != null && (strategy.startsWith(com.marketai.ai.AiTrader.CREW_SKIP_PREFIX) || strategy.startsWith(com.marketai.ai.AiTrader.CREW_PICK_PREFIX) || strategy.startsWith(com.marketai.ai.AiTrader.CREW_PASSED_PREFIX)); }
     /**
-     * What the order-flow rules and the rule sets made today when every purchase counts once. Copies are the same option at the same entry price, bought within a minute of each other; when they ended
+     * What the order-flow lab rules and the rule sets made today (the order-flow scalper itself has its own line on the page) when every purchase counts once. Copies are the same option at the same entry price, bought within a minute of each other; when they ended
      * differently (another stop or target), their average counts. Trades above the paper limits are left out, as in the results by strategy.
      */
     static Map<String, Object> labOnce(List<Shadow> all, Instant now) {
         var today = com.marketai.audit.Candles.day(now); var groups = new ArrayList<List<Shadow>>(); int copies = 0;
         for (var s : all) {
-            if (!com.marketai.flow.FlowResearch.research(s.strategy) && !com.marketai.ai.AiTrader.LAB_RULES.equals(s.strategy) && !com.marketai.ai.AiTrader.FLOW_SCALP.equals(s.strategy)) continue;
+            if (!com.marketai.flow.FlowResearch.research(s.strategy) && !com.marketai.ai.AiTrader.LAB_RULES.equals(s.strategy)) continue;
             if (!"CLOSED".equals(s.status) || s.closed == null || s.created == null || !today.equals(com.marketai.audit.Candles.day(s.closed)) || overBudget(s) || netInr(s) == null) continue;
             copies++; List<Shadow> home = null;
             for (var g : groups) { var f = g.get(0); if (java.util.Objects.equals(f.optionKey, s.optionKey) && java.util.Objects.equals(f.symbol, s.symbol) && Math.abs(f.entry - s.entry) < 1e-9 && Math.abs(java.time.Duration.between(f.created, s.created).toSeconds()) <= 60) { home = g; break; } }

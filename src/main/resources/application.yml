@@ -250,6 +250,8 @@ strategy:
     max-stop-atr: 2.5
     target-r: 1.5                 # target = 1.5x the risk
     time-stop-minutes: 15         # a scalp that has not worked in 15 minutes is closed
+    paper-several-indices: ${SCALP_PAPER_SEVERAL:true}   # true = on paper a trade on NIFTY, BANKNIFTY and SENSEX at the same time (one each); false = one index at a time, as until 30 Dec 2026
+    paper-time-limit: ${SCALP_PAPER_TIME_LIMIT:false}   # false = the paper scalpers sell at the stop or the target only, and at the end of the day; true = also after 5 to 20 minutes, as until 30 Dec 2026
     valid-seconds: 120            # the signal can be acted on for 2 minutes after its candle closes
     max-per-underlying: 3         # scalps per underlying per day
     v2: ${SCALP_V2:false}         # true = the revised scalp rule (5-min trend, strong breakout candle, EMA-based stretch limit). Keep false until the Strategy tab's history test favours it
@@ -308,6 +310,25 @@ flow:
   stats:
     keep-days: ${FLOW_STATS_DAYS:90}             # days of refusal counts kept in the database
 
+# Luck: a paper scalper of its own for NIFTY, BANKNIFTY and SENSEX, fed by order book and order flow of the futures. PAPER ONLY: it has no way to a broker. Its page is Trades, Luck lab.
+# All numbers it uses are in LuckConfig.java; the ones below are the ones you may want to change. They are starting points, not proven values.
+luck:
+  enabled: ${LUCK_ENABLED:true}
+  from: "9:20"                  # no new trades before this
+  last-entry: "15:10"
+  close-by: "15:25"             # everything open is sold on paper by then
+  blackouts: ""                 # times without new trades around news, for example "2027-02-05 09:55-10:30, 2027-04-08 09:55-10:30"
+  min-obi: 0.25                 # waiting buyers against waiting sellers over five levels, 0 to 1
+  min-cvd-z: 1.5                # how unusual the buying or selling of the last ten seconds is
+  edge: 1.3                     # the expected move must be this many times the costs
+  hold-seconds: 120             # longest time in a trade
+  stagnant-seconds: 45          # out when it is not in profit by then
+  target-r: 2                   # target, in times the distance to the stop
+  trades-per-index: 20
+  daily-loss: 3000              # INR on paper; after that no new trades until tomorrow
+  capital: 50000                # one lot may cost at most this much
+  risk: 1500                    # one lot may lose at most this much, charges included
+
 # Commodity module: PAPER ONLY. It has its own rules, money limits and trades and does not touch the stock trading above.
 commodity:
   enabled: ${COMMODITY_ENABLED:true}
@@ -317,7 +338,8 @@ commodity:
   strategy: ${COMMODITY_STRATEGY:ema-cross-both}   # ema-cross-both = buy after a cross above the 50 EMA, sell after a cross below it; confirmed by a candle or a return to the crossing price. The stop is behind the 50 EMA: just below the line for a buy, just above it for a sell (since 30 Dec 2026)
                                 # ema-cross-both-close = the same, but the stop is the close of the crossing candle; ema-cross = that stop and buy only (until 30 Dec 2026)
                                 # ema-fib = the older rules (buy and sell, with momentum, volume and Fibonacci). "confirm", "fibonacci" and "stop.structure-candles" below are only for those
-  lab:                          # the strategy lab: 132 strategies, each on paper with its own account. It never changes the main strategy above
+  lab:                          # 132 baseline plans and optional research variants, independent paper accounts
+    adaptive-research-variants: ${COMMODITY_ADAPTIVE_VARIANTS:true} # eight paper-only exit variants
     enabled: ${COMMODITY_LAB:true}
     live-feed: ${COMMODITY_LAB_FEED:true}   # own live line to Upstox (order flow). Upstox allows 2 lines per user; the index options use the other one
     switched-off: ""            # strategies that start switched off: a family (orb) or one id (vwap.SELL.5m.2R), separated by commas. Read once; after that the switches on the screen count
@@ -385,6 +407,18 @@ commodity:
     trades-per-commodity: 3
     wait-after-loss-minutes: 30
     win-rate-goal: 40           # percent; only a yardstick on the screen
+  portfolio:                    # main commodity paper account only; lab accounts stay independent
+    capital: ${COMMODITY_PORTFOLIO_CAPITAL:500000}
+    max-open-risk: ${COMMODITY_PORTFOLIO_OPEN_RISK:6000}
+    max-drawdown: ${COMMODITY_PORTFOLIO_DRAWDOWN:20000}
+    max-positions: 2
+    max-same-group: 1
+    consecutive-losses: 2
+    cooldown-minutes: ${COMMODITY_PORTFOLIO_COOLDOWN:30}
+    invalidation-atr: 0.5
+    mark-max-age-seconds: 15
+    quote-max-age-seconds: 5
+    max-depth-slippage-ticks: 2
   costs:
     brokerage: 20               # INR per order, or the percentage below when that is less
     brokerage-pct: 0.05

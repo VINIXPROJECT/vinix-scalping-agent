@@ -27,11 +27,11 @@ public final class OwnTeam {
     private final Map<String, Instant> seen = new HashMap<>();
     private final Deque<Trip> trips = new ArrayDeque<>();
     private final Map<String, Integer> stops = new LinkedHashMap<>();
-    private int looks, bought, waits, number; private java.time.LocalDate day;
+    private int looks, bought, waits, number; private java.time.LocalDate day; private Instant since; // since: the first look after the start of the app, or of the day
 
     private void roll(Instant now) {
         var d = com.marketai.audit.Candles.day(now); if (d.equals(day)) return;
-        day = d; said.clear(); rows.clear(); seen.clear(); trips.clear(); stops.clear(); looks = bought = waits = 0;
+        day = d; said.clear(); rows.clear(); seen.clear(); trips.clear(); stops.clear(); looks = bought = waits = 0; since = null;
     }
     private void say(String agent, String sym, String verdict, String text, Instant now) { said.computeIfAbsent(agent, k -> new LinkedHashMap<>()).put(sym, new Said(now, verdict, clip(text))); }
 
@@ -78,7 +78,7 @@ public final class OwnTeam {
         } else if (reason.toLowerCase(Locale.ROOT).startsWith("the market is barely moving") || reason.toLowerCase(Locale.ROOT).startsWith("no setup is allowed")) {
             at = MARKET; text = reason; steps.add(new Step(MARKET, "BLOCK", reason));
         } else { at = SETUP; text = reason; steps.add(new Step(MARKET, "OK", m)); steps.add(new Step(SETUP, "BLOCK", reason)); }
-        looks++; if ("BOUGHT".equals(result)) bought++; else if ("WAITING".equals(result)) waits++; else stops.merge(at, 1, Integer::sum);
+        if (looks++ == 0) since = now; if ("BOUGHT".equals(result)) bought++; else if ("WAITING".equals(result)) waits++; else stops.merge(at, 1, Integer::sum);
         for (var s : steps) say(s.agent(), sym, s.verdict(), s.text(), now);
         rows.put(sym, new Row(now, result, at, clip(text), m));
         var clipped = steps.stream().map(s -> new Step(s.agent(), s.verdict(), clip(s.text()))).toList();
@@ -111,7 +111,23 @@ public final class OwnTeam {
         return out;
     }
     public synchronized List<Trip> trips(Instant now) { roll(now); return List.copyOf(trips); }
-    public synchronized Map<String, Object> today(Instant now) { roll(now); var m = new LinkedHashMap<String, Object>(); m.put("looks", looks); m.put("bought", bought); m.put("waits", waits); m.put("stops", new LinkedHashMap<>(stops)); return m; }
+    public synchronized Map<String, Object> today(Instant now) { roll(now); var m = new LinkedHashMap<String, Object>(); m.put("looks", looks); m.put("bought", bought); m.put("waits", waits); m.put("stops", new LinkedHashMap<>(stops)); m.put("since", since == null ? null : since.toString()); return m; }
+    /** The normal scalper's paper trades of today, oldest first, from the saved record. */
+    static List<com.marketai.strategy.ShadowTracker.Shadow> purchases(List<com.marketai.strategy.ShadowTracker.Shadow> all, Instant now) {
+        var d = com.marketai.audit.Candles.day(now); return all.stream().filter(s -> s.strategy != null && s.strategy.startsWith(com.marketai.ai.AiTrader.SCALP) && s.created != null && com.marketai.audit.Candles.day(s.created).equals(d)).sorted(Comparator.comparing(s -> s.created)).toList();
+    }
+    /** One purchase in plain words: when, what, how it ended and what it made after charges (null while it is open or when no checked price was seen). */
+    static Map<String, Object> trade(com.marketai.strategy.ShadowTracker.Shadow s) {
+        var p = String.valueOf(s.symbol).split(" "); boolean sold = s.asTradedOutcome != null || "CLOSED".equals(s.status); String end = s.asTradedOutcome != null ? s.asTradedOutcome : s.outcome;
+        var m = new LinkedHashMap<String, Object>(); m.put("at", s.created.toString()); m.put("name", p.length > 2 ? p[0] + " " + p[1].replaceAll("\\.0$", "") + ("PE".equals(p[2]) ? " put" : "CE".equals(p[2]) ? " call" : " " + p[2]) : s.symbol); m.put("open", !sold);
+        m.put("ended", !sold || end == null ? null : end.toLowerCase(Locale.ROOT).contains("target") ? "Target reached" : end.toLowerCase(Locale.ROOT).contains("time") ? "Time limit" : end.equals("Day end") ? "End of the day" : end.toLowerCase(Locale.ROOT).contains("stop") ? "Stop hit" : end); m.put("net", sold ? com.marketai.strategy.ShadowTracker.netInr(s) : null); return m;
+    }
+    /** Looks are counted in memory and start again with the app, purchases are not: they come from the saved trades, so a restart cannot make it look as if nothing had been bought. lane: the row of agents, corrected too. */
+    public Map<String, Object> today(Instant now, List<com.marketai.strategy.ShadowTracker.Shadow> all, List<Map<String, Object>> lane) {
+        var m = today(now); var l = purchases(all, now); if (l.isEmpty()) return m; m.put("bought", l.size()); m.put("trades", l.stream().map(OwnTeam::trade).toList());
+        var at = l.get(l.size() - 1).created.atZone(com.marketai.audit.Candles.IST); for (var a : lane) if (TRADER.equals(a.get("name")) && String.valueOf(a.get("text")).startsWith("Nothing to buy")) a.put("text", String.format(Locale.ROOT, "Bought %d today, the last one at %02d:%02d. Waiting for the next trade that passes all checks", l.size(), at.getHour(), at.getMinute()));
+        return m;
+    }
 
     static final Map<String, String> JOB = Map.of(DATA, "Checks that index, candle and option prices are live and look normal", MARKET, "Names the kind of market. It decides which trades are allowed at all", SETUP, "Looks for a breakout, pullback, retest, range or failed-break trade", OPTION, "Finds an option whose own price confirms the trade", ENTRY, "Checks price, gap, charges, size and safety once more, and takes the best index", TRADER, "Buys on paper. It has no way to a real order while your own agents run");
     static final Map<String, String> KIND = Map.of(DATA, "find", MARKET, "find", SETUP, "find", OPTION, "rules", ENTRY, "rules", TRADER, "rules");

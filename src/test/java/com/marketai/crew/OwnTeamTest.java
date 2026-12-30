@@ -16,6 +16,13 @@ class OwnTeamTest {
     static ScalpAi.Decision buy() { return new ScalpAi.Decision(true, .7, "c1", 99, 103, 9, "LOCAL breakout call: a level broke (rule score 70 of 100, not a chance of winning)", false, null, null, false, Double.NaN, 0, null); }
     static Object of(OwnTeam t, String agent, String key, String idle, Instant now) { return t.lane(idle, now).stream().filter(a -> agent.equals(a.get("name"))).findFirst().orElseThrow().get(key); }
 
+    @Test void aRestartDoesNotHideWhatWasBoughtToday() {
+        var l = new ArrayList<com.marketai.strategy.ShadowTracker.Shadow>(); for (var x : List.of(com.marketai.ai.AiTrader.SCALP, com.marketai.ai.AiTrader.SCALP, com.marketai.ai.AiTrader.FLOW_SCALP)) { var s = new com.marketai.strategy.ShadowTracker.Shadow(); s.strategy = x; s.created = T.minusSeconds(600L * (l.size() + 1)); l.add(s); }
+        l.get(1).created = T.minusSeconds(86_400); var t = new OwnTeam(); assertEquals(0, t.today(T).get("bought"), "nothing is in memory after a start"); var lane = t.lane(null, T); assertEquals(1, t.today(T, l, lane).get("bought"), "yesterday's trade and the other scalper's do not count");
+        l.get(0).symbol = "SENSEX 82200.0 PE 2026-12-31"; l.get(0).status = "CLOSED"; l.get(0).outcome = "Target"; l.get(0).asTradedKnown = true; l.get(0).asTradedOutcome = "Premium stop"; l.get(0).asTradedPnlInr = -156; var one = (Map<?, ?>) ((List<?>) t.today(T, l, List.of()).get("trades")).get(0); assertEquals("SENSEX 82200 put", one.get("name")); assertEquals("Stop hit", one.get("ended"), "how the option was sold, not where the index went later"); assertEquals(-156.0, (double) one.get("net"), 1e-9); assertEquals(false, one.get("open"));
+        assertTrue(lane.stream().anyMatch(a -> OwnTeam.TRADER.equals(a.get("name")) && String.valueOf(a.get("text")).startsWith("Bought 1 today")), lane.toString()); assertNull(t.today(T).get("since")); t.look("NIFTY", UP, no("NO_CONFIRMATION", "LOCAL pullback call: no"), null, null, null, T); assertEquals(T.toString(), t.today(T).get("since"));
+    }
+
     @Test void aLookEndsAtTheAgentThatStoppedIt() {
         var t = new OwnTeam();
         assertEquals(OwnTeam.SETUP, t.look("NIFTY", UP, no("NO_CONFIRMATION", "LOCAL pullback call: there was no real pullback to the averages"), null, null, null, T).agent());

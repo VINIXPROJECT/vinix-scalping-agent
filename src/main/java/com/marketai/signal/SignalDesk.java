@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Service
 public class SignalDesk {
-    public static final String VWAP = "VWAP", EMA = "EMA", CROSS = "CROSS", VWAP_VERSION = "vwap-2", EMA_VERSION = "ema-2", CROSS_VERSION = "cross-2";
+    public static final String VWAP = "VWAP", EMA = "EMA", CROSS = "CROSS", VWAP_VERSION = "vwap-3", EMA_VERSION = "ema-3", CROSS_VERSION = "cross-3";
     public static final List<String> FRAMES = List.of("5 min", "15 min", "1 day");
 
     public static final class Event { public String key, symbol, underlying, frame, name; public boolean up, major; public Instant candle, seen; public double price, fast, slow; }

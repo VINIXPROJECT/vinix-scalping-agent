@@ -114,7 +114,7 @@ public class LabDesk {
         }
         double margin = Account.margin(s, c, entry, l.margin), loss = Risk.loss(s, k, p.side(), entry, o.stop); var mine = byPlan.getOrDefault(p.id(), List.of()); checks.addAll(LabRules.after(p, o.setup, o.scene, entry, o.stop, target, k, c)); checks.addAll(Risk.day(s, k, mine, now, loss)); checks.addAll(Account.money(s, c, mine, now, p.side(), loss, margin));
         if (real == null || !checks.stream().allMatch(Check::passed)) { leave(s, l, o, entry, checks, now); return; }
-        var t = LabRules.trade(p, o.setup, o.scene, entry, o.stop, target, now, k, c, margin, seen); t.id = String.format("L%06d", state.next++); t.contractKey = l.contract.key(); t.contract = l.contract.symbol(); t.instrument = l.contract.key(); t.expiry = l.contract.expiry(); t.signalKey = o.key; t.slippageInr = slip; t.checks = List.of(); if (ml != null) ml.opinion(p, t); remember(t); touch(t); state.left.stream().filter(x -> o.key.equals(x.key)).forEach(x -> x.tradedLater = true);
+        var t = LabRules.trade(p, o.setup, o.scene, entry, o.stop, target, now, k, c, margin, seen); t.id = String.format("L%06d", state.next++); t.contractKey = l.contract.key(); t.contract = l.contract.symbol(); t.instrument = l.contract.key(); t.expiry = l.contract.expiry(); t.signalKey = o.key; t.signalOrigin = o.setup.origin(); t.slippageInr = slip; t.checks = List.of(); if (ml != null) ml.opinion(p, t); remember(t); touch(t); state.left.stream().filter(x -> o.key.equals(x.key)).forEach(x -> x.tradedLater = true);
     }
     private void leave(CommoditySpec s, Side l, Order o, double price, List<Check> checks, Instant now) {
         var bad = checks.stream().filter(x -> !x.passed()).toList(); var x = state.left.stream().filter(y -> o.key.equals(y.key)).findFirst().orElse(null);
@@ -165,5 +165,6 @@ public class LabDesk {
     }
 
     /* ---------- for the screen, the models and the tests ---------- */
+    synchronized List<PaperTrade> closedTrades() { return trades.stream().filter(t->!t.open()).toList(); }
     synchronized List<PaperTrade> trades() { return List.copyOf(trades); } synchronized Side side(String id) { return live.get(id); } State state() { return state; } void ready(boolean b) { caughtUp = b; } boolean caught() { return caughtUp; } String problem() { return problem; } Instant quoteOk() { return quoteOk; } synchronized Set<String> off() { return new TreeSet<>(state.off); } synchronized List<Left> left() { return List.copyOf(state.left); } synchronized Map<String, Integer> reasons() { return new TreeMap<>(state.reasons); }
 }

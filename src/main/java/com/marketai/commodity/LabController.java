@@ -10,6 +10,8 @@ import java.util.Map;
 public class LabController {
     private final LabView view; private final LabDesk lab; private final LabResearch research; private final CommodityMl ml;
     public LabController(LabView view, LabDesk lab, LabResearch research, CommodityMl ml) { this.view = view; this.lab = lab; this.research = research; this.ml = ml; }
+    @org.springframework.beans.factory.annotation.Autowired private CommodityIntelligence intelligence;
+    @GetMapping("/intelligence") public Map<String,Object> intelligence(){return intelligence.view();}
     @GetMapping public Map<String, Object> view() { return view.view(); }
     @PostMapping("/strategy") public Map<String, Object> strategy(@RequestParam("id") String id, @RequestParam("on") boolean on) { return run(() -> lab.set(id, on)); }
     @PostMapping("/stop") public Map<String, Object> stop(@RequestParam(name = "close", defaultValue = "false") boolean close) { return run(() -> lab.kill(close)); }

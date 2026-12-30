@@ -117,7 +117,7 @@ html.vx:not(.vx-ready) body{visibility:hidden}
 .msub{color:var(--dim);font-size:14px;margin:4px 0 0}
 .lossbar{height:10px;border-radius:10px;background:#e2e9f3;margin-top:18px;overflow:hidden}.lossbar span{display:block;height:100%;background:#7b8daa}.lossbar span[data-t=high]{background:var(--stop)}
 .mrow{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--rule);font-size:15px}.mrow span{color:var(--dim)}.mrow b{font-weight:600;text-align:right}
-.lossbar+.msub{margin-bottom:16px}
+.lossbar+.msub{margin-bottom:16px}.money2 .moneysub{font-size:15px;font-weight:600;margin:18px 0 6px}.money2 .moneynote{margin:8px 0 14px}
 .looks{margin-top:10px}
 .looklist{list-style:none;margin:10px 0 0;padding:0}
 .looklist li{display:grid;grid-template-columns:52px 100px 130px minmax(0,1fr);gap:12px;padding:11px 0;border-top:1px solid var(--rule);font-size:15px;align-items:baseline}

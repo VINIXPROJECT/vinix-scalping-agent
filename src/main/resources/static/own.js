@@ -64,6 +64,11 @@
   const why=$('ownWhy');keep(why,JSON.stringify(cur?[cur.id,cur.steps,cur.times]:0),()=>{
    $('ownWhySub').textContent=cur?`${cur.symbol} at ${hm(cur.at)}, ${(cur.market||'').toLowerCase()}`:'Nothing to show yet';
    why.replaceChildren(...(cur?cur.steps:[]).map(s=>{const m=el('span','mark '+({OK:'OK',WAIT:'WARN',BLOCK:'BLOCK'})[s.verdict],({OK:'✓',WAIT:'…',BLOCK:'✕'})[s.verdict]);m.setAttribute('aria-label',({OK:'passed',WAIT:'waits',BLOCK:'stopped'})[s.verdict]);return el('div','check',m,el('span','who',s.agent),el('span','txt',words(s.text)))}))})}
+ /* every purchase of today, from the saved trades: a restart of the app does not empty this list */
+ const inr=v=>(Math.round(v)>0?'+':Math.round(v)<0?'−':'')+'₹'+Math.abs(Math.round(v)).toLocaleString('en-IN');
+ function boughtNow(){const l=(D.today.trades||[]).slice().reverse(),box=$('ownBought');if(!box)return;keep(box,JSON.stringify(l),()=>{const done=l.filter(t=>t.net!=null),sum=done.reduce((a,t)=>a+t.net,0);
+  $('ownBoughtSum').textContent=l.length?`${l.length} paper ${l.length===1?'trade':'trades'}${done.length?`, ${inr(sum)} after charges`:''}`:'Nothing yet';
+  box.replaceChildren(...(l.length?l.map(t=>el('div','ownBuy',el('span',null,hm(t.at)),el('b',null,t.name),el('span',null,t.open?'Still open':t.ended||'Closed'),el('b',t.net==null?'':t.net>0?'up':'down',t.net==null?t.open?'':'Not known':inr(t.net)))):[el('div','empty','No paper trade yet today. A trade shows here as soon as all checks have passed.')]))})}
  const cards={};
  function cardsNow(){for(const a of D.agents){let c=cards[a.name];if(!c){const box=$(LANE.includes(a.name)?'ownLane':SIDE.includes(a.name)?'ownSide':'ownRest');c=cards[a.name]={e:el('article','agent own'),age:el('span','age')};box.append(c.e)}
   c.age.textContent=ago(a.ageSeconds);
@@ -71,7 +76,7 @@
    const same=a.lines.length===1&&words(a.text).includes(words(a.lines[0].text)),L=a.state==='RESTING'||same?[]:a.lines,old=l=>l.at&&a.state==='WAITING'&&since(l.at)>120?hm(l.at)+' ':'';
    c.e.replaceChildren(...[el('h3',null,a.name,el('span','badge '+({WORKING:'good',PROBLEM:'bad'}[a.state]||''),STATE[a.state])),el('div','role',a.job),L.length&&a.state==='WORKING'&&LANE.concat('Level watcher').includes(a.name)?null:el('div','last',words(a.text)),L.length?el('ul','ownLines',...L.map(l=>el('li',({BLOCK:'no',WAIT:'wait'})[l.verdict]||'',old(l),l.symbol&&!String(l.text).startsWith(l.symbol)?el('b',null,l.symbol+' '):null,words(l.text)))):null,
     el('div','ownFoot',c.age,a.stopped?el('span',null,`stopped ${a.stopped} today`):null)].filter(Boolean))})}}
- function paint(){const t=D.today;$('ownSum').textContent=t.looks?`Today: ${t.looks} looks, ${t.bought} bought on paper, ${t.waits} waited for a level, ${Object.values(t.stops).reduce((a,b)=>a+b,0)} stopped.`:'No look yet today.';rows();looks();cardsNow();scene.apply();clock()}
+ function paint(){const t=D.today;$('ownSum').textContent=(t.bought?`Today: ${t.bought} bought on paper. `:'')+(t.looks?`Since ${t.since?hm(t.since):'the start'}: ${t.looks} looks, ${t.waits} waited for a level, ${Object.values(t.stops).reduce((a,b)=>a+b,0)} stopped`+(t.bought?'.':', none bought yet.'):'No look yet'+(t.bought?' since the app started.':' today.'));rows();looks();boughtNow();cardsNow();scene.apply();clock()}
  const clock=()=>document.querySelectorAll('.ownWhen').forEach(e=>{e.textContent=ago(since(e.dataset.at))});
  async function load(){if(document.hidden||$('ownPart').hidden)return;let d=null;try{const r=await fetch('/api/v1/autonomy/own-team',{cache:'no-store'});if(r.ok)d=await r.json()}catch(e){}
   failed=!d;$('ownErr').hidden=!failed;if(!d){if(D)scene.apply();return}D=d;skew=Date.now()-Date.parse(d.at);

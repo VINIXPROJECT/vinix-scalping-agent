@@ -37,6 +37,9 @@ public class CommodityConfig {
     public double maxRisk = 3000, dailyLoss = 6000, maxCostShare = 0.25, hitRateGoal = 40;
     public Map<String, Double> maxRiskOf = Map.of();
     public int maxTradesPerDay = 6, maxTradesEach = 3, coolOffMinutes = 30;
+    /* Main paper portfolio, independent from the lab and never a real order. */
+    public double portfolioCapital = 500_000, portfolioOpenRisk = 6_000, portfolioMaxDrawdown = 20_000, portfolioInvalidationAtr = 0.5, portfolioMaxDepthTicks = 2;
+    public int portfolioMaxPositions = 2, portfolioMaxGroup = 1, portfolioConsecutiveLosses = 2, portfolioCooldownMinutes = 30, portfolioMarkSeconds = 15, portfolioQuoteSeconds = 5;
     /* costs */
     public double brokerage = 20, brokeragePct = 0.05, cttPct = 0.01, exchangePct = 0.0021, stampPct = 0.002, sebiPct = 0.0001, gstPct = 18, slippageTicks = 1, maxSpreadPct = 0.15;
     /* the day */
@@ -68,6 +71,9 @@ public class CommodityConfig {
         minNetR = Math.max(0.8, r.num("risk.min-net-r", minNetR)); maxHoldingMinutes = Math.max(5, r.whole("day.max-holding-minutes", maxHoldingMinutes));
         maxRisk = r.num("risk.per-trade", maxRisk); dailyLoss = r.num("risk.daily-loss", dailyLoss); maxCostShare = r.num("risk.max-cost-share", maxCostShare); hitRateGoal = r.num("risk.win-rate-goal", hitRateGoal);
         maxTradesPerDay = r.whole("risk.trades-per-day", maxTradesPerDay); maxTradesEach = r.whole("risk.trades-per-commodity", maxTradesEach); coolOffMinutes = r.whole("risk.wait-after-loss-minutes", coolOffMinutes);
+        portfolioCapital = r.num("portfolio.capital", portfolioCapital); portfolioOpenRisk = r.num("portfolio.max-open-risk", portfolioOpenRisk); portfolioMaxDrawdown = r.num("portfolio.max-drawdown", portfolioMaxDrawdown);
+        portfolioMaxPositions = r.whole("portfolio.max-positions", portfolioMaxPositions); portfolioMaxGroup = r.whole("portfolio.max-same-group", portfolioMaxGroup); portfolioConsecutiveLosses = r.whole("portfolio.consecutive-losses", portfolioConsecutiveLosses); portfolioCooldownMinutes = r.whole("portfolio.cooldown-minutes", portfolioCooldownMinutes);
+        portfolioInvalidationAtr = r.num("portfolio.invalidation-atr", portfolioInvalidationAtr); portfolioMarkSeconds = r.whole("portfolio.mark-max-age-seconds", portfolioMarkSeconds); portfolioQuoteSeconds = r.whole("portfolio.quote-max-age-seconds", portfolioQuoteSeconds); portfolioMaxDepthTicks = r.num("portfolio.max-depth-slippage-ticks", portfolioMaxDepthTicks);
         var each = new HashMap<String, Double>(); for (var s : CommoditySpec.ALL) { double v = r.num("risk.per-trade-" + s.id().toLowerCase(Locale.ROOT), 0); if (v > 0) each.put(s.id(), v); } maxRiskOf = Map.copyOf(each);
         brokerage = r.num("costs.brokerage", brokerage); brokeragePct = r.num("costs.brokerage-pct", brokeragePct); cttPct = r.num("costs.ctt-pct", cttPct); exchangePct = r.num("costs.exchange-pct", exchangePct); stampPct = r.num("costs.stamp-pct", stampPct); sebiPct = r.num("costs.sebi-pct", sebiPct); gstPct = r.num("costs.gst-pct", gstPct);
         slippageTicks = r.num("costs.slippage-ticks", slippageTicks); maxSpreadPct = r.num("costs.max-spread-pct", maxSpreadPct);

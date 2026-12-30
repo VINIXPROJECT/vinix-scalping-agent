@@ -45,6 +45,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 .lesson{padding:8px 0;border-bottom:1px solid var(--rule);font-size:14px}.lesson small{color:var(--dim);display:block}
 .killrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .empty{color:var(--dim);font-size:14px;padding:10px 0}
+.ownBuy{display:grid;grid-template-columns:54px minmax(150px,1fr) minmax(110px,1fr) 90px;gap:2px 14px;padding:9px 0;border-top:1px solid var(--rule);font-size:14px}.ownBuy>:first-child,.ownBuy>:nth-child(3){color:var(--dim)}.ownBuy>:last-child{text-align:right}.ownBuy .up{color:var(--buy)}.ownBuy .down{color:var(--stop)}
+@media(max-width:560px){.ownBuy{grid-template-columns:48px 1fr auto}.ownBuy>:nth-child(3){grid-column:2;grid-row:2}.ownBuy>:last-child{grid-column:3;grid-row:1}}
+
+#agentIntelBody .intelScroll{overflow-x:auto;margin:12px 0 20px}#agentIntelBody table{width:100%;border-collapse:collapse;font-size:13px;min-width:620px}#agentIntelBody th,#agentIntelBody td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid var(--rule)}#agentIntelBody th{color:var(--dim);font-weight:600}#agentIntelBody details{border-bottom:1px solid var(--rule);padding:9px 0}#agentIntelBody summary{cursor:pointer}#agentIntelBody .intelEvidence{max-width:950px;overflow-wrap:anywhere}#agentIntelBody h3{margin-top:16px}
 </style>
 <link rel="stylesheet" href="/vinix.css"><link rel="stylesheet" href="/depth.css"><script src="/depth.js" defer></script><meta name="theme-color" content="#0d2145">
 <script>(()=>{const f=window.fetch;window.fetch=async(...a)=>{const r=await f(...a);if(r.status===401){try{const j=await r.clone().json();if(j&&j.loginRequired)location.replace('/login.html?next='+encodeURIComponent(location.pathname))}catch(e){}}return r}})();</script></head><body>
@@ -63,6 +67,13 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
   <p id="ownErr" class="ownErr" role="status" hidden>The app does not answer. What you see is the last known state.</p>
   <section id="own3d" class="scene3d" aria-label="Your own agents at work, in 3D"></section>
   <section class="panel ownPanel" aria-labelledby="hOwn"><h2 id="hOwn">What happens on each index now</h2><h3 id="ownSum">Loading</h3><div id="ownRows"></div></section>
+  <section class="panel ownPanel" aria-labelledby="hOb"><h2 id="hOb">Bought today by the normal scalper</h2><h3 id="ownBoughtSum">Loading</h3><div id="ownBought"></div></section>
+  <section class="panel ownPanel" aria-labelledby="agentIntelHeading">
+   <h2 id="agentIntelHeading">Agent contribution &amp; post-trade review</h2>
+   <p class="muted">Research only. Activity is not proof of predictive value. Parallel experiments are never added together as portfolio profit.</p>
+   <div id="agentIntelStatus" role="status">Loading agent evidence…</div>
+   <div id="agentIntelBody"></div>
+  </section>
   <div class="grid2">
    <section class="panel" aria-labelledby="hOl"><h2 id="hOl">Recent looks</h2><h3>Pick one to see how far it came</h3><div class="list" id="ownLooks"></div></section>
    <section class="panel" aria-labelledby="hOw"><h2 id="hOw">Why did it end there?</h2><h3 id="ownWhySub">Nothing to show yet</h3><div id="ownWhy"></div></section>
@@ -100,6 +111,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 </main>
 <script src="/crew3d.js"></script>
 <script src="/own.js"></script>
+<script src="/agent-intelligence.js"></script>
 <script>
 const $=id=>document.getElementById(id);let data=null,sel=null;
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}

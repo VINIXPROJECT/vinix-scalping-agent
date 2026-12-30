@@ -52,7 +52,14 @@ final class LabRules {
     static PaperTrade trade(Plan p, Family.Setup u, Scene x, double entry, double stop, double target, Instant now, CommodityConfig k, LabConfig c, double margin, Quote4 q) {
         var s = x.spec; var t = new PaperTrade(); t.commodity = s.id(); t.name = s.name(); t.strategy = p.family().label; t.version = Plan.VERSION; t.configId = p.id(); t.family = p.family().id; t.side = p.side(); t.frame = p.frame(); t.quantity = "1 lot (" + s.lot() + ")"; t.perPoint = s.perPoint();
         t.signalAt = x.t.end(u.i()); t.openedAt = now; t.checkedTo = now; t.signalPrice = u.price(); t.entry = t.last = t.best = entry; t.initialStop = t.stop = stop; t.target = target; t.risk = p.side() * (entry - stop); t.riskInr = Risk.loss(s, k, p.side(), entry, stop); t.plannedCosts = Risk.directionalCosts(s, k, p.side(), entry, target);
-        t.breakEvenAt = p.breakEvenR(); t.trail = p.trail(); t.exitRule = p.exit().equals("none") ? null : p.exit(); t.holdMinutes = p.holdMinutes(); t.regime = x.regime.name(); t.event = x.event; t.daysToExpiry = x.daysToExpiry; t.marginInr = margin; t.atr = x.t.s.atr[x.i]; t.why = u.why(); Double g = x.flow == null ? null : x.flow.of(p.side()).agree(); t.flowAgreed = g == null ? null : g > 0; t.facts = facts(p, x, entry, stop, target, k, q); return t;
+        t.breakEvenAt = p.breakEvenR(); t.trail = p.trail(); t.exitRule = p.exit().equals("none") ? null : p.exit(); t.holdMinutes = p.holdMinutes(); t.regime = x.regime.name(); t.event = x.event; t.daysToExpiry = x.daysToExpiry; t.marginInr = margin; t.atr = x.t.s.atr[x.i]; t.why = u.why(); Double g = x.flow == null ? null : x.flow.of(p.side()).agree(); t.flowAgreed = g == null ? null : g > 0; t.facts = facts(p, x, entry, stop, target, k, q);
+        // Extra research fact, deliberately not added to the fixed ML feature vector/schema.
+        if (x.i >= k.buildupBars && t.atr > 0) {
+            int from=x.i-k.buildupBars;
+            t.facts.put("directionalPriceMoveAtr",p.side()*(x.t.s.c[x.i]-x.t.s.c[from])/t.atr);
+            if(x.t.s.oi[from]>0&&x.t.s.oi[x.i]>0)t.facts.put("directionalOiChangePct",(x.t.s.oi[x.i]/x.t.s.oi[from]-1)*100);
+        }
+        return t;
     }
     /** What the order saw, for the facts; null on past prices. */
     record Quote4(double spreadPct, double depthLots) { }

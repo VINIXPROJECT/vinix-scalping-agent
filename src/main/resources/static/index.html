@@ -213,7 +213,7 @@ footer{color:var(--dim);font-size:13px;padding:24px 0 40px;border-top:1px solid 
 footer .pill{border:0;padding:0;font-size:inherit;font-weight:500}
 td details{max-width:420px;min-width:120px}
 </style><script>/* hide the page until the new layout is in place; show it anyway after 3 seconds */document.documentElement.classList.add('vx');setTimeout(()=>document.documentElement.classList.add('vx-ready'),3000)</script><link rel="stylesheet" href="/vinix.css"><link rel="stylesheet" href="/depth.css"><link rel="stylesheet" href="/market.css"><script src="/market.js" defer></script><link rel="stylesheet" href="/board.css"><script src="/board.js" defer></script><link rel="stylesheet" href="/commodity.css"><script src="/commodity.js" defer></script>
-<script src="/commodity-lab.js" defer></script><script src="/depth.js" defer></script><meta name="theme-color" content="#0d2145"><script>/* send the browser to the PIN page when the session has ended */
+<script src="/commodity-lab.js" defer></script><script src="/luck.js" defer></script><script src="/depth.js" defer></script><meta name="theme-color" content="#0d2145"><script>/* send the browser to the PIN page when the session has ended */
 (()=>{const f=window.fetch;window.fetch=async(...a)=>{const r=await f(...a);if(r.status===401){try{const j=await r.clone().json();if(j&&j.loginRequired)location.replace('/login.html?next='+encodeURIComponent(location.pathname))}catch(e){}}return r}})();</script></head><body>
 <header class="topbar"><div class="wrap">
  <div class="brand"><strong>VINIX</strong><span>Best for AI-powered algorithmic trading.</span></div>

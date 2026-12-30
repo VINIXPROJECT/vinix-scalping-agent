@@ -100,8 +100,9 @@ public class CommodityData {
     private static List<Depth.Level> levels(JsonNode side) { var l = new ArrayList<Depth.Level>(); for (JsonNode x : side) { double p = x.path("price").asDouble(), q = x.path("quantity").asDouble(); if (p == 0 && q == 0) continue; l.add(new Depth.Level(p, q)); } return List.copyOf(l); }
 
     /** What Upstox would block for one lot, for a buy. It only asks for a figure; nothing is ordered. For MCX the quantity is the number of lots (seen on 29 Dec 2026: 250 for gas gave the margin of 250 lots). Null when it gives none. */
-    public Double margin(Contract c) {
-        JsonNode r = client.post().uri(u -> u.path("/v2/charges/margin").build()).headers(h -> h.setBearerAuth(tokens.requireToken())).bodyValue(Map.of("instruments", List.of(Map.of("instrument_key", c.key(), "quantity", 1, "product", "I", "transaction_type", "BUY")))).retrieve().bodyToMono(JsonNode.class).block(Duration.ofSeconds(12));
+    public Double margin(Contract c) { return margin(c, 1); }
+    public Double margin(Contract c, int side) {
+        JsonNode r = client.post().uri(u -> u.path("/v2/charges/margin").build()).headers(h -> h.setBearerAuth(tokens.requireToken())).bodyValue(Map.of("instruments", List.of(Map.of("instrument_key", c.key(), "quantity", 1, "product", "I", "transaction_type", side > 0 ? "BUY" : "SELL")))).retrieve().bodyToMono(JsonNode.class).block(Duration.ofSeconds(12));
         return margin(r);
     }
     static Double margin(JsonNode r) { double v = r == null ? 0 : r.path("data").path("final_margin").asDouble(r.path("data").path("required_margin").asDouble()); return v > 0 && Double.isFinite(v) ? v : null; }

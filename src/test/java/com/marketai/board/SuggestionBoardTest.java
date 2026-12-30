@@ -19,6 +19,15 @@ class SuggestionBoardTest {
     }
     static List<Map<String, Object>> rows(List<ShadowTracker.Shadow> l, List<ExecutionLedger.Order> orders, List<SkipTracker.Look> looks) { return SuggestionBoard.rows(new SuggestionBoard.Sources(l, List.of(), id -> orders, looks, List.of(), k -> null, k -> null, 50000.0, Map.of("t", 100.0, "u", 119.0))); }
 
+    @Test void testsWithExactlyTheSameTradesAreOneLine() {
+        String pre = com.marketai.flow.FlowResearch.PREFIX; var l = new ArrayList<ShadowTracker.Shadow>(); int n = 0;
+        for (String s : List.of("FOUR_OF_FIVE_15S", "FOUR_OF_FIVE_30S", "FOUR_OF_FIVE_45S")) { var a = trade(pre + s, false, 500.0); a.created = T.plusSeconds(n++); var b = trade(pre + s, false, -300.0); b.created = T.plusSeconds(600 - n); l.add(n == 2 ? b : a); l.add(n == 2 ? a : b); }
+        l.add(trade(pre + "FLOW_MOMENTUM", false, 500.0)); l.add(trade(AiTrader.FLOW_SCALP, false, 500.0));
+        var p = SuggestionBoard.performance(rows(l, List.of(), List.of())); assertEquals(5, p.size(), "nothing is thrown away"); var lead = p.stream().filter(m -> m.get("same") != null).toList(); assertEquals(1, lead.size()); assertEquals(List.of(pre + "FOUR_OF_FIVE_15S", pre + "FOUR_OF_FIVE_30S", pre + "FOUR_OF_FIVE_45S"), lead.get(0).get("same")); assertEquals(2, p.stream().filter(m -> lead.get(0).get("id").equals(m.get("joinedTo"))).toList().size());
+        l.get(2).asTradedPnlInr = 501; p = SuggestionBoard.performance(rows(l, List.of(), List.of())); assertEquals(2, ((List<?>) p.stream().filter(m -> m.get("same") != null).findFirst().orElseThrow().get("same")).size(), "one result differs, so that test stands alone");
+        l.get(4).created = T.plusSeconds(120); p = SuggestionBoard.performance(rows(l, List.of(), List.of())); assertTrue(p.stream().noneMatch(m -> m.get("same") != null), "bought at another moment");
+    }
+
     @Test void unknownValuesStayEmpty() {
         var m = rows(List.of(trade(AiTrader.SCALP, true, null)), List.of(), List.of()).get(0);
         for (String k : List.of("current", "unrealised", "realised", "mlProbability", "score", "lots", "regime", "slippage", "exitReason")) assertNull(m.get(k), k);
@@ -83,7 +92,8 @@ class SuggestionBoardTest {
 
     @Test void versionsModesAndBreakevenAreKeptApart() {
         var a = trade(AiTrader.SCALP, false, 500.0); a.version = "v1"; var b = trade(AiTrader.SCALP, false, 20.0); b.version = "v2"; var c = trade(AiTrader.SCALP, false, -400.0); c.version = "v2"; var d = trade(AiTrader.SCALP, false, 600.0); d.version = "v2"; var e = trade(AiTrader.SCALP, true, null); e.version = "v2"; e.intent = "LIVE";
-        var p = SuggestionBoard.performance(rows(List.of(a, b, c, d, e), List.of(), List.of())); assertEquals(3, p.size()); var v2 = p.stream().filter(m -> "v2".equals(m.get("version")) && "PAPER".equals(m.get("mode"))).findFirst().orElseThrow();
+        var p = SuggestionBoard.performance(rows(List.of(a, b, c, d, e), List.of(), List.of())); assertEquals(2, p.size(), "one line for paper, one for real: versions are not new lines"); var pp = p.stream().filter(m -> "PAPER".equals(m.get("mode"))).findFirst().orElseThrow(); assertEquals(4, pp.get("finished")); assertEquals(2, pp.get("versions"));
+        @SuppressWarnings("unchecked") var v2 = ((List<Map<String, Object>>) pp.get("byVersion")).stream().filter(m -> "v2".equals(m.get("name"))).findFirst().orElseThrow();
         assertEquals(1, v2.get("won")); assertEquals(1, v2.get("lost")); assertEquals(1, v2.get("even"), "20 rupees on a risk of 750"); assertEquals(50.0, (double) v2.get("winRate"), 1e-9, "breakeven is in neither side"); var open = p.stream().filter(m -> "LIVE".equals(m.get("mode"))).findFirst().orElseThrow(); assertEquals(0, open.get("trades")); assertEquals(1, open.get("suggestions"));
     }
 

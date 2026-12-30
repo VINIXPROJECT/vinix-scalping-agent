@@ -124,7 +124,7 @@ public final class SuggestionBoard {
         return m;
     }
     static String exitText(ShadowTracker.Shadow x) {
-        String a = switch (String.valueOf(x.outcome)) { case "Stop" -> "The index reached the stop"; case "Target" -> "The index reached the target"; case "Time stop" -> "The time limit ended"; case "Not observed" -> "The app was off, so the result is not known"; default -> x.outcome; };
+        String a = switch (String.valueOf(x.outcome)) { case "Stop" -> "The index reached the stop"; case "Target" -> "The index reached the target"; case "Time stop" -> "The time limit ended"; case "Day end" -> "The trading day ended"; case "Sold" -> "The option was sold"; case "Not observed" -> "The app was off, so the result is not known"; default -> x.outcome; };
         if (x.asTradedKnown && x.asTradedOutcome != null && !x.asTradedOutcome.isBlank()) a += "; the option itself: " + x.asTradedOutcome.toLowerCase(Locale.ROOT);
         return a;
     }
@@ -207,16 +207,37 @@ public final class SuggestionBoard {
 
     // ------------------------------------------------------------------ results per strategy
     /**
-     * One line per strategy, rule version and mode, so different rules, and simulated and real results, are never added together. Over-budget experiments are only counted beside them.
+     * One line per strategy and mode, so simulated and real results are never added together. Rule versions are one line too (since 30 Dec 2026): each is in byVersion, version is the newest. Over-budget experiments are only counted beside them.
      */
     public static List<Map<String, Object>> performance(List<Map<String, Object>> rows) {
-        var by = new TreeMap<String, List<Map<String, Object>>>(); for (var r : rows) by.computeIfAbsent(r.get("strategy") + "|" + (r.get("version") == null ? "" : r.get("version")) + "|" + (r.get("mode") == null ? "" : r.get("mode")), k -> new ArrayList<>()).add(r);
+        var by = new TreeMap<String, List<Map<String, Object>>>(); for (var r : rows) by.computeIfAbsent(r.get("strategy") + "|" + (r.get("mode") == null ? "" : r.get("mode")), k -> new ArrayList<>()).add(r);
         var out = new ArrayList<Map<String, Object>>();
         for (var e : by.entrySet()) {
             var f = e.getValue().get(0); var m = totals(e.getValue()); m.put("id", e.getKey()); m.put("strategy", String.valueOf(f.get("strategy"))); m.put("version", f.get("version")); m.put("mode", f.get("mode"));
-            m.put("bySymbol", split(e.getValue(), "symbol")); m.put("byRegime", split(e.getValue(), "regime")); m.put("byFamily", split(e.getValue(), "family")); m.put("byDay", split(e.getValue(), "day")); m.put("byTime", split(e.getValue(), "time")); out.add(m);
+            m.put("bySymbol", split(e.getValue(), "symbol")); m.put("byRegime", split(e.getValue(), "regime")); m.put("byFamily", split(e.getValue(), "family")); m.put("byDay", split(e.getValue(), "day")); m.put("byTime", split(e.getValue(), "time")); var v = split(e.getValue(), "version"); m.put("byVersion", v); m.put("versions", v.size()); out.add(m);
         }
-        out.sort(Comparator.comparing((Map<String, Object> m) -> (Integer) m.get("trades")).reversed()); return out;
+        out.sort(Comparator.comparing((Map<String, Object> m) -> (Integer) m.get("trades")).reversed()); join(out, by); return out;
+    }
+    /**
+     * Order-flow tests that differ in one setting often buy exactly the same trades. Each keeps its own numbers here; the first of such a group names the others ("same") and they point to it
+     * ("joinedTo"), so the page can show one line instead of the same result several times. As soon as one trade differs they are separate again.
+     */
+    private static void join(List<Map<String, Object>> out, Map<String, List<Map<String, Object>>> by) {
+        var first = new ArrayList<Map<String, Object>>();
+        for (var m : out) {
+            if (!com.marketai.flow.FlowResearch.research(String.valueOf(m.get("strategy")))) continue; var mine = by.get(m.get("id"));
+            var like = first.stream().filter(x -> Objects.equals(x.get("mode"), m.get("mode")) && sameTrades(by.get(x.get("id")), mine)).findFirst().orElse(null); if (like == null) { first.add(m); continue; }
+            m.put("joinedTo", like.get("id")); @SuppressWarnings("unchecked") var names = (List<String>) like.computeIfAbsent("same", k -> new ArrayList<>(List.of(String.valueOf(like.get("strategy"))))); names.add(String.valueOf(m.get("strategy")));
+        }
+    }
+    /** The same options, bought within a minute of each other at the same price and in the same quantity, with the same result or all still open. */
+    static boolean sameTrades(List<Map<String, Object>> a, List<Map<String, Object>> b) {
+        var x = a.stream().filter(SuggestionBoard::trade).toList(); var left = new ArrayList<>(b.stream().filter(SuggestionBoard::trade).toList()); if (x.isEmpty() || x.size() != left.size()) return false;
+        for (var p : x) { var q = left.stream().filter(r -> sameTrade(p, r)).findFirst().orElse(null); if (q == null) return false; left.remove(q); } return true;
+    }
+    private static boolean sameTrade(Map<String, Object> p, Map<String, Object> q) {
+        for (String k : List.of("option", "entry", "quantity", "realised", "overBudget")) if (!Objects.equals(p.get(k), q.get(k))) return false;
+        return p.get("at") != null && q.get("at") != null && (p.get("closed") == null) == (q.get("closed") == null) && Math.abs(Duration.between(Instant.parse(String.valueOf(p.get("at"))), Instant.parse(String.valueOf(q.get("at")))).toSeconds()) <= 60;
     }
     static final List<String> TRADE = List.of("id", "at", "closed", "symbol", "option", "action", "strategy", "version", "mode", "kind", "status", "lots", "quantity", "entry", "stop", "target", "current", "ended", "realised", "unrealised", "result", "overBudget", "paperLimit", "day", "paperHours");
     /** The trades behind the results, newest first, with only what a table needs. rows: newest first. Over-budget ones are in it and marked. */

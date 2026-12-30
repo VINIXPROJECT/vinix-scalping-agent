@@ -29,10 +29,11 @@
 
  function paintHead(){
   const d=D.day,state=!D.enabled?'The commodity module is switched off in the settings file':!D.paper?'New trades are stopped: the mode in the settings file is not "paper"':D.problem?D.problem:D.open?`MCX is open until ${hm(D.closes)}`:D.opens==null&&D.hoursConfirmed?'MCX is closed today':D.opens&&Date.parse(D.now)<Date.parse(D.opens)?`MCX opens at ${hm(D.opens)}`:'MCX is closed now';
-  if(same('head',[state,D.on,d,D.open,D.hoursConfirmed,D.global,lost]))return;
+  const P=D.portfolio||{},S=P.snapshot||{};
+  if(same('head',[state,D.on,d,D.open,D.hoursConfirmed,D.global,lost,P]))return;
   const sw=button(D.on?'Stop new trades':'Allow new trades',async()=>{sw.disabled=true;take(await get(API+(D.on?'/off':'/on'),{method:'POST'}))},D.on?'':'primary');
   head.replaceChildren(el('div','cmstate',el('h2',null,lost?'The app does not answer. These are the last known numbers.':state),el('p','cmnote','Paper trades only. This screen can never place a real order.'+(D.on?'':' You stopped new trades; an open trade is still looked after.')+(D.open&&!D.hoursConfirmed?' Upstox did not confirm today’s hours, so the usual ones are used.':''))),
-   el('dl','cmfacts',fact('Result today',plus(d.net),tone(d.net)),fact('Loss limit left',`${inr(d.left)} of ${inr(d.limit)}`),fact('Trades today',`${d.trades} of ${d.maxTrades}`),fact('US open window',D.global.from?`${hm(D.global.from)} to ${hm(D.global.to)}${D.global.in?', now':''}`:D.global.text)),sw)}
+   el('dl','cmfacts',fact('Result today',plus(d.net),tone(d.net)),fact('Loss limit left (reserved included)',`${inr(S.dailyLeft??d.left)} of ${inr(d.limit)}`),fact('Trades today',`${d.trades} of ${d.maxTrades}`),fact('US open window',D.global.from?`${hm(D.global.from)} to ${hm(D.global.to)}${D.global.in?', now':''}`:D.global.text)),P.snapshot?el('dl','cmfacts',fact('Paper equity',inr(S.equity)),fact('Reserved risk',inr(S.reservedRisk)),fact('Unrealised loss',inr(S.unrealizedLoss)),fact('Free margin',inr(S.freeMargin)),fact('Drawdown',`${inr(S.drawdown)} / ${inr(P.drawdownLimit)}`)):null,P.snapshot&&(S.unknown||S.staleMarks||P.storageBlocked)?el('p','cmwarn','New entries blocked: '+[S.unknown?'unknown outcome':null,S.staleMarks?'stale marks':null,P.storageBlocked?'storage unavailable':null].filter(Boolean).join(', ')):null,...(P.cooldowns||[]).filter(x=>x.active).map(x=>el('p','cmwarn',`${x.commodity} ${x.side}: ${x.streak} consecutive losses; paused until ${hm(x.until)}`)),sw)}
 
  function paintPauses(){
   const l=D.inventory.filter(v=>!v.clear);if(same('pauses',l.map(v=>[v.type,v.state,v.text])))return;

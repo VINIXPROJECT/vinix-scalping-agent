@@ -78,7 +78,7 @@ class CrossStrategyTest {
     }
     @Test void theDeskBuysOncePerCrossAndNeverSells() {
         int opened = 0; for (long seed = 1; seed <= 12; seed++) {
-            var bars = CommodityTest.days(seed, 12, 5000, 1); var x = CommodityTest.desk(CrossStrategy.ID); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null);
+            var bars = CommodityTest.days(seed, 12, 5000, 1); var x = CommodityTest.desk(CrossStrategy.ID); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null, 1);
             for (int i = 200; i < bars.size() && x.desk().state().trades.isEmpty(); i++) {
                 var end = bars.get(i).time().plusSeconds(300); x.clock().now = end.plusSeconds(4); var d = end.atZone(MarketHours.IST).toLocalDate(); x.desk().hours(new MarketHours.Day(d, d.atTime(9, 0).atZone(MarketHours.IST).toInstant(), d.atTime(23, 55).atZone(MarketHours.IST).toInstant(), true, ""));
                 if (l.series == null || i % 100 == 0) for (var t : List.of("gas", "oil")) x.desk().confirmReport(t);
@@ -115,7 +115,7 @@ class CrossStrategyTest {
     }
     @Test void theDeskSellsOnPaperToo() {
         int sold = 0, bought = 0; for (long seed = 1; seed <= 12; seed++) {
-            var bars = CommodityTest.days(seed, 12, 5000, 1); var x = CommodityTest.desk(CrossStrategy.BOTH); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null);
+            var bars = CommodityTest.days(seed, 12, 5000, 1); var x = CommodityTest.desk(CrossStrategy.BOTH); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null, 1);
             for (int i = 200; i < bars.size() && x.desk().state().trades.isEmpty(); i++) {
                 var end = bars.get(i).time().plusSeconds(300); x.clock().now = end.plusSeconds(4); var d = end.atZone(MarketHours.IST).toLocalDate(); x.desk().hours(new MarketHours.Day(d, d.atTime(9, 0).atZone(MarketHours.IST).toInstant(), d.atTime(23, 55).atZone(MarketHours.IST).toInstant(), true, ""));
                 if (l.series == null || i % 100 == 0) for (var t : List.of("gas", "oil")) x.desk().confirmReport(t);
@@ -151,7 +151,7 @@ class CrossStrategyTest {
                 var from = Instant.ofEpochSecond(b.time().getEpochSecond() / 900 * 900); var p = bars.isEmpty() ? null : bars.get(bars.size() - 1);
                 if (p == null || !p.time().equals(from)) bars.add(new Ohlcv(from, b.open(), b.high(), b.low(), b.close(), b.volume(), b.oi())); else bars.set(bars.size() - 1, new Ohlcv(from, p.open(), Math.max(p.high(), b.high()), Math.min(p.low(), b.low()), b.close(), p.volume() + b.volume(), b.oi()));
             }
-            var x = CommodityTest.desk(CrossStrategy.ID, 15); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null);
+            var x = CommodityTest.desk(CrossStrategy.ID, 15); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null, 1);
             for (int i = 200; i < bars.size() && x.desk().state().trades.isEmpty(); i++) {
                 var end = bars.get(i).time().plusSeconds(900); x.clock().now = end.plusSeconds(14); var d = end.atZone(MarketHours.IST).toLocalDate(); x.desk().hours(new MarketHours.Day(d, d.atTime(9, 0).atZone(MarketHours.IST).toInstant(), d.atTime(23, 55).atZone(MarketHours.IST).toInstant(), true, ""));
                 if (l.series == null || i % 30 == 0) for (var t : List.of("gas", "oil")) x.desk().confirmReport(t);

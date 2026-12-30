@@ -15,6 +15,7 @@ public final class PaperTrade {
     /* since the strategy lab (29 Dec 2026); empty on older trades */
     public String configId, family, instrument, regime, trail, exitRule, exitQuality, event, exitAsked, warning, model; public java.time.LocalDate expiry; public Double breakEvenAt, probability, expectedR; public Integer holdMinutes, daysToExpiry;
     public double marginInr, atr, slippageInr; public Boolean flowAgreed; public Map<String, Double> facts;
+    public String portfolioVersion, marginSource; public Instant portfolioMarkAt, signalOrigin;
     public boolean stopAtEntry; public List<StopMove> stops = new ArrayList<>();
     public Double exit, grossInr, costsInr, netInr, r; public String exitReason;
     public List<Check> checks = List.of(); public String why, inventory, buildup; public Map<String, Double> fibonacci = Map.of();

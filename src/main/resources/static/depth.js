@@ -21,7 +21,7 @@
   ['Put (PE)','An option that gains when the index falls. The AI scalper takes puts on paper only.'],
   ['Stop','The price where a losing trade is closed, so one trade cannot hurt much.'],
   ['Target','The price where a winning trade is closed.'],
-  ['Time stop','If a trade has not worked by this time, it is closed anyway.'],
+  ['Time stop','If a trade has not worked by this time, it is closed anyway. The paper scalpers have none: they sell at the stop or the target, or at the end of the day.'],
   ['Paper trade','A pretend trade followed on live prices. No money is used.'],
   ['R','Your result measured against what you risked. +1R means you made as much as you risked, −1R means you lost all of it.'],
   ['Skip','The AI looked and chose not to trade.'],
@@ -106,7 +106,7 @@
 
  /* boxes this file draws itself */
  const now=el('section','now');now.id='vxNow';now.setAttribute('aria-live','polite');
- const openToday=el('div','opens'),openAll=el('div','opens'),money=el('section','panel money2'),looks=el('section','panel looks'),team=el('section','panel looks team'),doneBox=el('div','panel'),proofBox=el('div','panel'),facts=el('div','panel'),aiBox=el('div','panel'),crewBox=el('div','panel'),localBox=el('div','panel'),perfBox=el('div','panel'),skipBox=el('div','panel');const market=window.VxMarket,board=window.VxBoard,goods=window.VxCommodity,goodsLab=window.VxCommodityLab,duoBox=el('div','panel');
+ const openToday=el('div','opens'),openAll=el('div','opens'),money=el('section','panel money2'),looks=el('section','panel looks'),team=el('section','panel looks team'),doneBox=el('div','panel'),proofBox=el('div','panel'),facts=el('div','panel'),aiBox=el('div','panel'),crewBox=el('div','panel'),localBox=el('div','panel'),perfBox=el('div','panel'),skipBox=el('div','panel');const market=window.VxMarket,board=window.VxBoard,goods=window.VxCommodity,goodsLab=window.VxCommodityLab,luck=window.VxLuck,duoBox=el('div','panel');
  const ticket=$('ticket');
 
  const crewFrame=el('iframe');crewFrame.title='The crew at work';
@@ -121,6 +121,7 @@
    ['score','Scoreboard',[duoBox,perfBox,fwd,secBy,facts]],
    ['flow','Order flow',[flowBox]],
    ['tests','Rule tests',[trialBox]],
+   ...(luck?[['luck','Luck lab',[luck.node]]]:[]),
    ['proof','Real-money check',[proofBox]],
    ['skips','Skipped',[skipBox,secSkips]],
    ['ideas','Recommendations',[lead('Every idea the agent sent for your approval, and what happened to it.'),panelOf('rows'),panelOf('pnlChart')]]]},
@@ -192,6 +193,7 @@
   if(board)board.show(v==='trades'&&sub==='suggest'?'sug':v==='trades'&&sub==='strategies'?'perf':v==='chart'&&sub==='signals'?'sig':'');
   if(market)v==='chart'&&sub==='map'?market.start():market.stop();
   if(goods)v==='commodity'?goods.start():goods.stop();if(goodsLab)v==='commodity'?goodsLab.start():goodsLab.stop();
+  if(luck)v==='trades'&&sub==='luck'?luck.start():luck.stop();
   if(v==='chart'&&(!market||sub==='index')){const f=$('chartFrame');if(f&&!f.getAttribute('src'))f.setAttribute('src','/chart.html?embed=1')}
   if(v==='crew'&&!crewFrame.getAttribute('src')){crewFrame.src='/crew.html?embed=1';
    crewFrame.onload=()=>{try{const b=crewFrame.contentDocument.body,fit=()=>{const h=Math.ceil(b.getBoundingClientRect().height);if(h&&Math.abs(h-(parseFloat(crewFrame.style.height)||0))>=1)crewFrame.style.height=h+'px'};new ResizeObserver(()=>requestAnimationFrame(fit)).observe(b);fit()}catch(e){crewFrame.style.height='1600px'}}}
@@ -254,7 +256,7 @@
  function openList(){
   const paper=((fwdData&&fwdData.recent)||[]).filter(x=>x.status==='OPEN'&&!isCopy(x)).map(x=>({name:tradeName(x.symbol),raw:x.symbol,tag:'Paper',strat:x.strategy+(x.setup==='RECLAIM'?' (reclaim)':''),
    opt:x.entry>0&&!x.sellKey?{in:x.entry,at:x.asTradedKnown?x.asTradedExit:x.liveBid,sold:x.asTradedKnown,stop:x.premiumStop,target:x.premiumTarget,qty:x.quantity}:null,
-   stop:x.underlyingStop,target:x.underlyingTarget,entry:x.underlyingEntry,at:x.liveUnderlying,pnl:x.asTradedKnown?x.asTradedPnlInr:x.liveBid>0?x.livePnlInr:null,sold:x.asTradedKnown?`Already sold: the option reached its ${/stop/i.test(x.asTradedOutcome||'')?'stop':'target'} at ${num(x.asTradedExit)}. This result is final; only the index is still followed.`:'',by:x.timeStop,since:x.created,und:x.underlyingSymbol,said:crewSaid(x),why:[x.crewNote,x.exitAdvisedWhy].filter(Boolean).join('. ')}));
+   stop:x.underlyingStop,target:x.underlyingTarget,entry:x.underlyingEntry,at:x.liveUnderlying,pnl:x.asTradedKnown?x.asTradedPnlInr:x.liveBid>0?x.livePnlInr:null,sold:x.asTradedKnown?`Already sold: the option reached its ${/stop/i.test(x.asTradedOutcome||'')?'stop':'target'} at ${num(x.asTradedExit)}. This result is final; only the index is still followed.`:'',by:x.levelsOnly?null:x.timeStop,free:!!x.levelsOnly,since:x.created,und:x.underlyingSymbol,said:crewSaid(x),why:[x.crewNote,x.exitAdvisedWhy].filter(Boolean).join('. ')}));
   const real=((S&&S.trades)||[]).filter(x=>x.status==='OPEN').map(x=>({name:tradeName((x.contract&&x.contract.tradingSymbol)||x.instrument),raw:(x.contract&&x.contract.tradingSymbol)||'',tag:'Real',strat:x.setup||'',
    opt:{in:x.entry,at:Number((S.prices||{})[x.instrument])||0,stop:x.stop,target:x.target,qty:x.quantity},
    stop:x.stop,target:x.target,entry:x.entry,at:Number((S.prices||{})[x.instrument])||0,pnl:x.pnl,by:x.timeStop,since:x.created,und:'Option price'}));
@@ -276,7 +278,7 @@
   for(const box of [openToday,openAll]){box.replaceChildren();
    if(!list.length){box.append(el('p','none','No open trades. When the agent takes one, you can follow it here from stop to target.'));continue}
    for(const t of list){
-    const top=el('div','otop',el('div',null,el('strong',null,t.name),el('small',null,[t.strat,'opened '+hm(t.since),t.by?'closes by '+hm(t.by):''].filter(Boolean).join(', '))),
+    const top=el('div','otop',el('div',null,el('strong',null,t.name),el('small',null,[t.strat,'opened '+hm(t.since),t.by?'closes by '+hm(t.by):t.free&&!t.sold?'open until its stop or target':''].filter(Boolean).join(', '))),
      el('div','opnl '+(t.pnl==null?'':tone(t.pnl)),t.pnl==null?'—':signed(t.pnl)));if(t.by&&!t.sold)top.insertBefore(el('div','oclock',el('small',null,'Time left'),clock(t.by,'closing')),top.lastChild);
     const c=el('article','ocard',top,optPrices(t.opt),track(t));c.title=t.raw||'';if(t.sold)c.append(el('p','msub',t.sold));if(t.said){const n=el('p','msub',t.said.replace(/^./,c=>c.toUpperCase()));n.title=t.why;c.append(n)}top.firstChild.firstChild.append(el('span','tag '+(t.tag==='Real'?'real':''),t.tag));box.append(c)}
   }
@@ -286,7 +288,9 @@
  const closedList=()=>((fwdData&&fwdData.recent)||[]).filter(x=>x.status==='CLOSED'&&x.outcome!=='Not observed'&&!isCopy(x));
  const row=(k,v,cls)=>el('div','mrow',el('span',null,k),el('b',cls||'',v));
  function paintMoney(){
-  const d=(safetyData&&safetyData.dayStop)||{},today=closedList().filter(x=>x.closed&&day(x.closed)===day(Date.now())&&made(x)!=null),paper=today.reduce((a,x)=>a+made(x),0);
+  /* one line for each scalper, with the same numbers as in the list beside it; no total, because two scalpers can buy the same trade */
+  const d=(safetyData&&safetyData.dayStop)||{},done=((fwdData&&fwdData.recent)||[]).filter(x=>x.status==='CLOSED'&&day(x.created)===day(Date.now())&&made(x)!=null),other=closedList().filter(x=>done.includes(x)&&!TEAM.some(t=>t[3].test(x.strategy||''))),
+   paper=[...TEAM.map(([,name,,re])=>[name,done.filter(x=>re.test(x.strategy||''))]),['Other paper trades',other]].filter(([,l])=>l.length).map(([name,l])=>[name,l.reduce((a,x)=>a+made(x),0),l.length]);
   const lim=Number(d.limit||S.dailyLossLimit||0),lost=Math.max(0,-(Number(d.pnl)||0)),used=lim?Math.min(100,lost/lim*100):0;
   money.replaceChildren(el('h2',null,'Money today'));
   const net=Number(S.netPnlAfterCharges||0);
@@ -296,10 +300,10 @@
   const funds=$('availableFunds')?$('availableFunds').textContent.trim():'';
   const lab=(fwdData&&fwdData.labToday)||{};
   money.append(row('Trades used',`${d.trades??S.dailyTrades??0} of ${d.tradeLimit??S.dailyTradeLimit??'—'}`),
-   row('Paper trades today',today.length?`${signed(paper)} from ${today.length}`:'None finished',today.length?tone(paper):''),
-   today.length?el('p','msub','The normal scalper and the VWAP, EMA and Cross tests. The lab rules are counted below.'):'',
-   lab.purchases?row('Lab tests today',`${signed(lab.netInr)} from ${lab.purchases}`,tone(lab.netInr)):'',
-   lab.purchases?el('p','msub',`Each purchase counts once, although ${lab.copies} test trades shared ${lab.purchases===1?'it':'them'}. When copies ended differently, their average counts. Do not add this to the line above: some are the same trades.`):'',
+   el('h3','moneysub','On paper today'),
+   ...(paper.length?paper.map(([name,net,n])=>row(name,`${signed(net)} from ${n}`,tone(net))):[el('p','msub','No finished trade yet.')]),
+   lab.purchases?row('Lab rules',`${signed(lab.netInr)} from ${lab.purchases}`,tone(lab.netInr)):'',
+   paper.length+(lab.purchases?1:0)>1?el('p','msub moneynote','Do not add these lines: two of them can hold the same trade.'+(lab.purchases&&lab.copies>lab.purchases?` The lab rules made ${lab.copies} test trades, but only ${lab.purchases} different purchases; each counts once.`:'')):'',
    row('Available in Upstox',/₹|\d/.test(funds)?funds:auth?'Not loaded':'Log in to see'));
  }
  const CODE={SIDEWAYS:'Market is going sideways',FAILED_BREAKDOWN:'The fall did not hold',FAILED_BREAKOUT:'The rise did not hold',EXTENDED:'Price had already run too far',LATE:'Too late in the move',AGAINST_TREND:'Against the bigger trend',NO_CONFIRMATION:'No clear signal yet',LOW_ROOM:'Not enough room to the target',PREMIUM_NOT_CONFIRMING:'The option price was not following',PREMIUM_UNKNOWN:'No earlier option price to compare with',HIGH_VOLATILITY:'Market is too wild',LOW_VOLATILITY:'Market is barely moving',OTHER:'Did not like the setup'};
@@ -320,7 +324,7 @@
   for(const [id,name,tag,re] of TEAM){
    const d=(teamData||[]).find(x=>x.id===id)||{},mine=recent.filter(x=>re.test(x.strategy||'')),open=mine.filter(x=>x.status==='OPEN'),done=mine.filter(x=>x.status==='CLOSED'&&made(x)!=null),net=done.reduce((a,x)=>a+made(x),0),say=el('div','teamsay');let k='idle';
    const at=t=>hm(t)+' ';
-   if(open.length){k='trade';for(const x of open)say.append(el('p',null,el('b',null,'In a trade: '),tradeName(x.symbol)+(x.asTradedKnown?', already sold':', closes in '),x.asTradedKnown?null:clock(x.timeStop,'a moment')))}
+   if(open.length){k='trade';for(const x of open)say.append(el('p',null,el('b',null,'In a trade: '),tradeName(x.symbol)+(x.asTradedKnown?', already sold':x.levelsOnly?', until stop or target':', closes in '),x.asTradedKnown||x.levelsOnly?null:clock(x.timeStop,'a moment')))}
    else if(!seen)say.append(el('p',null,'Checking…'));
    else if(!on)say.append(el('p',null,u.regularSession?'Not looking: the agent is stopped or prices are not coming in.':'The market is closed.'));
    else if((d.waiting||[]).length){k='wait';for(const w of d.waiting)say.append(el('p',null,el('b',null,'Waiting: '),`${w.symbol} ${w.direction==='PUT'?'put if it falls to':'call if it rises to'} ${num(w.level)}, `,clock(w.until,'ending'),' left'))}

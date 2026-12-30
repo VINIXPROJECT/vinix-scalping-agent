@@ -200,8 +200,8 @@ class CommodityTest {
     record Desk(CommodityDesk desk, Tick clock, Notices notices, CommodityConfig k) { }
     static Desk desk() { return desk(EmaFibStrategy.ID); }
     static Desk desk(String rule) { return desk(rule, 5); }
-    static Desk desk(String rule, int frame) { var k = new CommodityConfig(); k.strategy = rule; k.frame = frame; k.maxRisk = 9000; k.dailyLoss = 30_000; k.globalWindow = "off"; var c = new Tick(T); var n = new Notices(new NoJournal()); var w = new InventoryWatch(k, u -> ""); var d = new CommodityDesk(k, new CommodityData(null, null, null), w, new PaperBroker(k), n, null, new NoJournal(), c); d.catchUp(T); return new Desk(d, c, n, k); }
-    static CommodityBroker.Quote quote(double p, Instant now) { return new CommodityBroker.Quote(p, p - 1, p + 1, 1000, 1000, now, now, 1000, 1000); }
+    static Desk desk(String rule, int frame) { var k = new CommodityConfig(); k.strategy = rule; k.frame = frame; k.maxRisk = 9000; k.dailyLoss = 30_000; k.portfolioOpenRisk = 30_000; k.portfolioCapital = 10_000_000; k.portfolioMaxDrawdown = 100_000; k.globalWindow = "off"; var c = new Tick(T); var n = new Notices(new NoJournal()); var w = new InventoryWatch(k, u -> ""); var d = new CommodityDesk(k, new CommodityData(null, null, null), w, new PaperBroker(k), n, null, new NoJournal(), c); d.catchUp(T); return new Desk(d, c, n, k); }
+    static CommodityBroker.Quote quote(double p, Instant now) { return new CommodityBroker.Quote(p, p - 1, p + 1, 1000, 1000, now, now, 1001, 1001, new Depth(List.of(new Depth.Level(p-1,1001)),List.of(new Depth.Level(p+1,1001)))); }
 
     @Test void oneLotAtTheBestPriceIsEnoughToFill() {
         var b = new PaperBroker(new CommodityConfig()); java.util.function.BiFunction<Integer, double[], CommodityBroker.Fill> f = (age, qty) -> b.open(CRUDE, 1, new CommodityBroker.Quote(5000, 4999, 5001, 7702, 6397, T.minusSeconds(age), T, qty[0], qty[1]), T);
@@ -211,7 +211,7 @@ class CommodityTest {
     @Test void deskOpensOnceManagesAndLogs() {
         int opened = 0, refused = 0;
         for (long seed = 1; seed <= 30 && opened < 5; seed++) {
-            var bars = days(seed, 12, 5000, 1); var x = desk(); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null);
+            var bars = days(seed, 12, 5000, 1); var x = desk(); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null, 1);
             for (int i = 200; i < bars.size() && x.desk().state().trades.isEmpty(); i++) {
                 var end = bars.get(i).time().plusSeconds(300); x.clock().now = end.plusSeconds(4); var d = end.atZone(MarketHours.IST).toLocalDate(); x.desk().hours(new MarketHours.Day(d, d.atTime(9, 0).atZone(MarketHours.IST).toInstant(), d.atTime(23, 30).atZone(MarketHours.IST).toInstant(), true, ""));
                 if (l.series == null) for (var t : List.of("gas", "oil")) x.desk().confirmReport(t); if (i % 100 == 0) for (var t : List.of("gas", "oil")) x.desk().confirmReport(t);
@@ -229,7 +229,7 @@ class CommodityTest {
     }
     @Test void aBlockedSignalIsLoggedWithItsReason() {
         int seen = 0; for (long seed = 1; seed <= 20 && seen == 0; seed++) {
-            var bars = days(seed, 12, 5000, 1); var x = desk(); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null);
+            var bars = days(seed, 12, 5000, 1); var x = desk(); var l = x.desk().live("CRUDE"); l.contract = new CommodityData.Contract("CRUDE", "K", "CRUDEOIL FUT", LocalDate.of(2027, 1, 19), 100, 1, null, 1);
             for (int i = 200; i < bars.size(); i++) { var end = bars.get(i).time().plusSeconds(300); x.clock().now = end.plusSeconds(4); var d = end.atZone(MarketHours.IST).toLocalDate(); x.desk().hours(new MarketHours.Day(d, d.atTime(9, 0).atZone(MarketHours.IST).toInstant(), d.atTime(23, 30).atZone(MarketHours.IST).toInstant(), true, "")); l.quote = quote(bars.get(i).close(), x.clock().now); x.desk().take(CRUDE, l, bars.subList(Math.max(0, i - 400), i + 1), x.clock().now); }
             assertTrue(x.desk().state().trades.isEmpty(), "the crude report was never confirmed"); for (var r : x.desk().state().refusals) { assertTrue(r.reason.contains("Inventory report"), r.reason); seen++; } assertEquals(x.desk().state().refusals.size(), x.desk().state().refusals.stream().map(r -> r.key).distinct().count(), "one line per cross");
         }

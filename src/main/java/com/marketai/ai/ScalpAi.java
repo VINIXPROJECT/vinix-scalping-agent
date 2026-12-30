@@ -202,9 +202,10 @@ public class ScalpAi {
             ai.log("SCALP_COMPARE",String.valueOf(data.get("symbol")),"Shadow comparison", "local="+local.take()+"/"+local.optionId()+" remote="+(remote==null?"NO_ANSWER":remote.take()+"/"+remote.optionId()));
         }catch(Exception e){ai.log("SCALP_COMPARE","-","Error",e.getClass().getSimpleName());}});
     }
-    public Decision decide(Map<String, Object> data) {
+    public Decision decide(Map<String, Object> data) { return decide(data,null); }
+    public Decision decide(Map<String,Object> data, LocalAgents.Observer observer) {
         if (ai != null && ai.local()) {
-            var local=LocalAgents.scalp(data,puts);
+            var local=LocalAgents.scalp(data,puts,LocalRules.NOW,observer);
             if(ai.hybrid()){var copy=new LinkedHashMap<String,Object>(data);copy.remove("localFacts");compareAsync(copy,local);}
             return local;
         }
