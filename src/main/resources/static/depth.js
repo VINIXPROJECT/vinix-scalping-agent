@@ -294,8 +294,12 @@
   const m=el('div','lossbar');const f=el('span');f.style.width=used+'%';f.dataset.t=used>=50?'high':'';m.append(f);
   money.append(m,el('p','msub',lim?`${inr(lost)} of your ${inr(lim)} daily loss limit used`:'Daily loss limit not loaded yet'));
   const funds=$('availableFunds')?$('availableFunds').textContent.trim():'';
+  const lab=(fwdData&&fwdData.labToday)||{};
   money.append(row('Trades used',`${d.trades??S.dailyTrades??0} of ${d.tradeLimit??S.dailyTradeLimit??'—'}`),
    row('Paper trades today',today.length?`${signed(paper)} from ${today.length}`:'None finished',today.length?tone(paper):''),
+   today.length?el('p','msub','The normal scalper and the VWAP, EMA and Cross tests. The lab rules are counted below.'):'',
+   lab.purchases?row('Lab tests today',`${signed(lab.netInr)} from ${lab.purchases}`,tone(lab.netInr)):'',
+   lab.purchases?el('p','msub',`Each purchase counts once, although ${lab.copies} test trades shared ${lab.purchases===1?'it':'them'}. When copies ended differently, their average counts. Do not add this to the line above: some are the same trades.`):'',
    row('Available in Upstox',/₹|\d/.test(funds)?funds:auth?'Not loaded':'Log in to see'));
  }
  const CODE={SIDEWAYS:'Market is going sideways',FAILED_BREAKDOWN:'The fall did not hold',FAILED_BREAKOUT:'The rise did not hold',EXTENDED:'Price had already run too far',LATE:'Too late in the move',AGAINST_TREND:'Against the bigger trend',NO_CONFIRMATION:'No clear signal yet',LOW_ROOM:'Not enough room to the target',PREMIUM_NOT_CONFIRMING:'The option price was not following',PREMIUM_UNKNOWN:'No earlier option price to compare with',HIGH_VOLATILITY:'Market is too wild',LOW_VOLATILITY:'Market is barely moving',OTHER:'Did not like the setup'};
@@ -350,7 +354,7 @@
   const tb=el('tbody'),t=el('table',null,(()=>{const h=el('thead'),r=el('tr');['Closed','Trade','Result','How it ended','Strategy'].forEach(x=>r.append(el('th',null,x)));h.append(r);return h})(),tb);
   for(const x of list){const r=el('tr',null,el('td',null,x.closed?dayName(x.closed)+' '+hm(x.closed):'—'),el('td',null,el('b',null,tradeName(x.symbol))),
     el('td',null,el('b',made(x)!=null?tone(made(x)):'',made(x)!=null?signed(made(x)):'Price unknown'),el('small',null,(x.r>0?'+':'')+Number(x.r).toFixed(1)+'R')),el('td',null,x.outcome,x.exitAdvisedInr!=null?el('small',null,`${signed(x.exitAdvisedInr)} if left when told`):null),el('td',null,x.strategy,x.crewNote?el('small',null,x.crewNote.split(':')[0]+' said skip'):null));r.title=x.symbol;tb.append(r)}
-  doneBox.append(el('p','viewlead','Followed on live prices without money, after charges. Latest 50.'),el('div','scroll',t));
+  doneBox.append(el('p','viewlead','Followed on live prices without money, after charges. All of today, and at least the latest 50.'),el('div','scroll',t));
  }
  const table=(heads,rows,empty)=>{if(!rows.length)return el('p','none',empty);const h=el('tr');heads.forEach(x=>h.append(el('th',null,x)));const b=el('tbody');for(const r of rows){const tr=el('tr');r.forEach(c=>tr.append(el('td',null,c instanceof Node?c:String(c))));b.append(tr)}return el('div','scroll',el('table',null,el('thead',null,h),b))};
  const amt=(v,none)=>v==null?(none||'—'):el('b',tone(v),signed(v));

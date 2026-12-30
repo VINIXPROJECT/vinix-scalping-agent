@@ -20,6 +20,8 @@ public class UpstoxTokenService {
     private final AtomicReference<String> token;
     private String cachedStatus = "UNVERIFIED";
     private java.time.Instant checkedAt = java.time.Instant.EPOCH;
+    private java.time.Instant lastYes; // when Upstox last confirmed this login
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(UpstoxTokenService.class);
 
     // JWT expiry is informational only; the broker profile API validates the token.
     public String expiryHint() {
@@ -37,8 +39,14 @@ public class UpstoxTokenService {
         try { if (!expiryHint().equals("Unknown") && !java.time.Instant.parse(expiryHint()).isAfter(java.time.Instant.now())) return "INVALID_OR_EXPIRED"; }
         catch (Exception ignored) { }
         if (checkedAt.plusSeconds(30).isBefore(java.time.Instant.now())) {
-            cachedStatus = validateToken();
-            checkedAt = java.time.Instant.now();
+            String answer = validateToken();
+            if (LoginCheck.EXPIRED.equals(answer) && lastYes != null) answer = validateToken(); // a working login is ended only by two answers in a row
+            var now = java.time.Instant.now();
+            if (LoginCheck.VALID.equals(answer)) lastYes = now;
+            cachedStatus = LoginCheck.decide(answer, lastYes, now);
+            if (LoginCheck.EXPIRED.equals(cachedStatus)) lastYes = null;
+            if (!LoginCheck.VALID.equals(answer)) log.warn("Upstox login check: {}. {}", answer, LoginCheck.VALID.equals(cachedStatus) ? "The login was fine at " + lastYes + ", so prices stay on and it is asked again." : "Log in to Upstox again if this stays.");
+            checkedAt = now;
         }
         return cachedStatus;
     }
@@ -111,6 +119,7 @@ public class UpstoxTokenService {
         }
 
         token.set(value.trim());
+        lastYes = null;
         invalidateValidation();
     }
 

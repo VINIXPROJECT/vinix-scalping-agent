@@ -25,7 +25,7 @@ public class CommodityBacktest {
             if (!data.loggedIn()) throw new IllegalStateException("Log in to Upstox first"); var today = LocalDate.now(MarketHours.IST); var c = data.contracts(today, k.rollDays); var rows = new ArrayList<Row>();
             for (var s : CommoditySpec.ALL) for (int frame : new int[]{5, 15}) {
                 last = Map.of("state", "RUNNING", "note", s.name() + ", " + frame + "-minute candles"); var x = c.get(s.id()); if (x == null) { rows.add(new Row(s.name(), frame, 0, 0, CommodityStats.of(s.name(), List.of(), k.hitRateGoal), 0, 0, List.of(), "No contract found", CrossStrategy.name(k.strategy))); continue; }
-                try { var bars = data.candles(x.key(), frame, today.minusDays(k.historyDays), today.minusDays(1), false); for (var rule : List.of(CrossStrategy.ID, EmaFibStrategy.ID)) rows.add(run(rule, s, frame, bars, k, inventory)); }
+                try { var bars = data.candles(x.key(), frame, today.minusDays(k.historyDays), today.minusDays(1), false); for (var rule : CrossStrategy.RULES) rows.add(run(rule, s, frame, bars, k, inventory)); }
                 catch (RuntimeException e) { rows.add(new Row(s.name(), frame, 0, 0, CommodityStats.of(s.name(), List.of(), k.hitRateGoal), 0, 0, List.of(), "Past prices could not be loaded", CrossStrategy.name(k.strategy))); }
             }
             last = Map.of("state", "DONE", "rows", rows, "totals", totals(rows, CrossStrategy.name(k.strategy)), "days", k.historyDays, "at", Instant.now(), "goal", k.hitRateGoal);
@@ -33,7 +33,7 @@ public class CommodityBacktest {
     }
 
     static List<Total> totals(List<Row> rows, String inUse) {
-        var out = new ArrayList<Total>(); for (var rule : List.of(CrossStrategy.NAME, EmaFibStrategy.NAME)) for (int f : new int[]{5, 15}) { var l = rows.stream().filter(r -> r.frame() == f && rule.equals(r.rules())).toList(); if (!l.isEmpty()) out.add(new Total(rule, f, l.stream().mapToInt(r -> r.stats().trades()).sum(), l.stream().mapToInt(r -> r.stats().won()).sum(), l.stream().mapToDouble(r -> r.stats().netInr()).sum(), rule.equals(inUse))); }
+        var out = new ArrayList<Total>(); for (var rule : CrossStrategy.RULES.stream().map(CrossStrategy::name).toList()) for (int f : new int[]{5, 15}) { var l = rows.stream().filter(r -> r.frame() == f && rule.equals(r.rules())).toList(); if (!l.isEmpty()) out.add(new Total(rule, f, l.stream().mapToInt(r -> r.stats().trades()).sum(), l.stream().mapToInt(r -> r.stats().won()).sum(), l.stream().mapToDouble(r -> r.stats().netInr()).sum(), rule.equals(inUse))); }
         return out;
     }
     static Row run(CommoditySpec s, int frame, List<Ohlcv> bars, CommodityConfig k, InventoryWatch inventory) { return run(k.strategy, s, frame, bars, k, inventory); }

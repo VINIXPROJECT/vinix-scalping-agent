@@ -29,6 +29,8 @@ public class UpstoxWebSocketClient {
     private final ObjectMapper mapper = new ObjectMapper();
     private final AtomicBoolean connected = new AtomicBoolean(false);
     private volatile WebSocketClient socket;
+    private WebSocketClient leaving; // the last line this feed gave up; Upstox counts it until it is really closed
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(UpstoxWebSocketClient.class);
 
     public UpstoxWebSocketClient(WebClient upstoxWebClient,
             UpstoxProperties properties, MarketTickHandler handler, UpstoxTokenService tokens) {
@@ -51,6 +53,7 @@ public class UpstoxWebSocketClient {
         String url = auth.path("data").path("authorized_redirect_uri").asText();
         if (url.isBlank()) throw new IllegalStateException("Upstox did not return authorized_redirect_uri");
 
+        letOldLineGo();
         if (socket != null) { socket.close(); throw new IllegalStateException("Disconnect existing feed first"); }
         socket = new WebSocketClient(URI.create(url)) {
             @Override public void onOpen(ServerHandshake handshake) {
@@ -118,7 +121,7 @@ public class UpstoxWebSocketClient {
             @Override public void onMessage(String message) { }
             @Override public void onClose(int code, String reason, boolean remote) {
                 if(socket==this)line(false,"closed "+code+(reason==null||reason.isBlank()?"":" "+reason));
-                System.err.println("Upstox market WebSocket closed: " + code + " " + reason);
+                if(socket==this)log.warn("{}", FeedText.closed(code, reason)); else log.info("Old Upstox price line closed ({})", code);
             }
             @Override public void onError(Exception ex) {
                 if(socket==this)line(false,"error "+ex.getClass().getSimpleName());
@@ -141,9 +144,18 @@ public class UpstoxWebSocketClient {
     }
 
     public boolean isConnected() { return connected.get(); }
+    /** A normal Upstox account may have two price lines open, and this app uses both (index options and commodities). So the old line must be gone before a new one is asked for: waits 3 seconds at most, then cuts it. */
+    private void letOldLineGo() {
+        var old=leaving; leaving=null; if(old==null)return;
+        try {
+            for(int i=0;i<30&&!old.isClosed();i++)Thread.sleep(100);
+            if(!old.isClosed())old.closeConnection(1000,"replaced by a new line");
+        } catch(InterruptedException e){Thread.currentThread().interrupt();} catch(RuntimeException ignored){}
+    }
     public synchronized void disconnect() {
         var old=socket;
         socket=null;
+        if(old!=null) leaving=old;
         line(false,"closed by the app to connect again");
         if(old!=null) old.close();
     }

@@ -169,7 +169,7 @@ public class CommodityDesk {
         var c = new ArrayList<Check>(); var h = hours;
         c.add(Check.of("Contract size", l.contract != null && l.contract.warning() == null && l.contract.lotSize() > 0 && l.contract.multiplier() > 0, "Broker contract metadata must match"));
         c.add(Check.of("Recovery", caughtUp, "Restart recovery must finish"));
-        if (!k.knownStrategy()) c.add(Check.of("Strategy setting", false, "\"" + k.strategy + "\" is not a known strategy, so nothing is traded (ema-cross or ema-fib)"));
+        if (!k.knownStrategy()) c.add(Check.of("Strategy setting", false, "\"" + k.strategy + "\" is not a known strategy, so nothing is traded (ema-cross-both, ema-cross-both-close, ema-cross or ema-fib)"));
         c.add(Check.of("Paper mode", state.on && k.paper() && !broker.realMoney(), !k.paper() ? "The mode is not \"paper\", so nothing is traded" : state.on ? "On" : "You switched new trades off"));
         if (h == null || h.open() == null || !h.trading(now)) c.add(Check.of("Trading hours", false, h == null ? "Hours not known yet" : h.open() == null ? h.note() : "MCX is closed now"));
         else {
@@ -252,7 +252,7 @@ public class CommodityDesk {
         m.put("inventory", List.of(inventory.state("gas", now), inventory.state("oil", now)));
         double net = 0; int n = 0; for (var t : state.trades) { if (!t.open() && t.closedAt.atZone(MarketHours.IST).toLocalDate().equals(today)) net += t.netInr; if (t.openedAt.atZone(MarketHours.IST).toLocalDate().equals(today)) n++; }
         m.put("day", mapOf("net", net, "limit", k.dailyLoss, "left", Math.max(0, k.dailyLoss + Math.min(0, net)), "trades", n, "maxTrades", k.maxTradesPerDay));
-        m.put("rules", mapOf("riskEach", k.maxRisk, "targetR", k.targetR, "toEntryAt", k.breakEvenR, "trailFrom", k.trailFromR, "goal", k.hitRateGoal, "strategy", CrossStrategy.name(k.strategy), "buyOnly", CrossStrategy.cross(k.strategy)));
+        m.put("rules", mapOf("riskEach", k.maxRisk, "targetR", k.targetR, "toEntryAt", k.breakEvenR, "trailFrom", k.trailFromR, "goal", k.hitRateGoal, "strategy", CrossStrategy.name(k.strategy), "cross", CrossStrategy.cross(k.strategy), "buyOnly", CrossStrategy.buyOnly(k.strategy)));
         var cards = new ArrayList<Map<String, Object>>();
         for (var s : CommoditySpec.ALL) {
             var l = live.get(s.id()); var q = l.quote; var c = new LinkedHashMap<String, Object>(); Double price = q != null ? (Double) q.last() : l.series == null ? null : (Double) l.series.c[l.last];

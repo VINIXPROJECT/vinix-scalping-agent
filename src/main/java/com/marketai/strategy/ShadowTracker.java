@@ -629,6 +629,39 @@ public class ShadowTracker {
         return out;
     }
 
+    /** A copy that only compares rules on the same setups. Many of them can come from one trade idea. */
+    static boolean copy(String strategy) { return com.marketai.flow.FlowResearch.research(strategy) || com.marketai.ai.AiTrader.LAB_RULES.equals(strategy) || com.marketai.ai.AiTrader.COMPARE.equals(strategy) || strategy != null && (strategy.startsWith(com.marketai.ai.AiTrader.CREW_SKIP_PREFIX) || strategy.startsWith(com.marketai.ai.AiTrader.CREW_PICK_PREFIX) || strategy.startsWith(com.marketai.ai.AiTrader.CREW_PASSED_PREFIX)); }
+    /**
+     * What the order-flow rules and the rule sets made today when every purchase counts once. Copies are the same option at the same entry price, bought within a minute of each other; when they ended
+     * differently (another stop or target), their average counts. Trades above the paper limits are left out, as in the results by strategy.
+     */
+    static Map<String, Object> labOnce(List<Shadow> all, Instant now) {
+        var today = com.marketai.audit.Candles.day(now); var groups = new ArrayList<List<Shadow>>(); int copies = 0;
+        for (var s : all) {
+            if (!com.marketai.flow.FlowResearch.research(s.strategy) && !com.marketai.ai.AiTrader.LAB_RULES.equals(s.strategy) && !com.marketai.ai.AiTrader.FLOW_SCALP.equals(s.strategy)) continue;
+            if (!"CLOSED".equals(s.status) || s.closed == null || s.created == null || !today.equals(com.marketai.audit.Candles.day(s.closed)) || overBudget(s) || netInr(s) == null) continue;
+            copies++; List<Shadow> home = null;
+            for (var g : groups) { var f = g.get(0); if (java.util.Objects.equals(f.optionKey, s.optionKey) && java.util.Objects.equals(f.symbol, s.symbol) && Math.abs(f.entry - s.entry) < 1e-9 && Math.abs(java.time.Duration.between(f.created, s.created).toSeconds()) <= 60) { home = g; break; } }
+            if (home == null) groups.add(home = new ArrayList<>()); home.add(s);
+        }
+        double net = 0; int won = 0, lost = 0;
+        for (var g : groups) { double x = g.stream().mapToDouble(s -> netInr(s)).average().orElse(0); net += x; if (x > 0) won++; else if (x < 0) lost++; }
+        var m = new LinkedHashMap<String, Object>(); m.put("purchases", groups.size()); m.put("copies", copies); m.put("won", won); m.put("lost", lost); m.put("netInr", net); return m;
+    }
+    /**
+     * The trades the pages and the daily rules look at, newest first: everything that is open, everything of today that is not a copy, and the latest 50 with and without copies. The copies
+     * once pushed the day's own trades out of a plain list of 50, so that results of the day, and a rule that stops after a loss, missed them. all = oldest first.
+     */
+    static List<Shadow> latest(List<Shadow> all, Instant now) {
+        var today = com.marketai.audit.Candles.day(now); var out = new ArrayList<Shadow>(); int any = 0, own = 0;
+        for (int i = all.size() - 1; i >= 0; i--) {
+            var s = all.get(i); boolean c = copy(s.strategy), ofToday = s.created != null && today.equals(com.marketai.audit.Candles.day(s.created)) || s.closed != null && today.equals(com.marketai.audit.Candles.day(s.closed));
+            boolean in = any < 50 || "OPEN".equals(s.status) || !c && (ofToday || own < 50);
+            any++; if (!c) own++; if (in) out.add(s);
+        }
+        return out;
+    }
+
     /** The AI scalper's own confidence record, for its prompt. Empty until 10 trades carry a confidence. */
     public synchronized List<Map<String, Object>> scalperConfidence() {
         var l = items.stream().filter(s -> "CLOSED".equals(s.status) && !"Not observed".equals(s.outcome) && groupOf(s.strategy).equals("scalper") && s.confidence != null).toList();
@@ -691,9 +724,7 @@ public class ShadowTracker {
         m.put("scalperByVersion", slices(scalps, s -> s.version == null ? "older versions" : s.version));
         m.put("confidence", confidenceBands(scalps));
         m.put("byExpiryDay", slices(closed, s -> s.expiryDay == null ? null : s.expiryDay ? "Expiry day" : "Other days"));
-        var recent = new ArrayList<>(items);
-        Collections.reverse(recent);
-        m.put("recent", recent.subList(0, Math.min(50, recent.size())));
+        m.put("recent", latest(items, Instant.now())); m.put("labToday", labOnce(items, Instant.now()));
         return m;
     }
 }

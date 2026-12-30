@@ -366,6 +366,7 @@ public class AgentRunner {
         int stocks=0;for(String u:byU.keySet())if(!autoMode&&!underlyings.contains(u)&&stocks<cfg.maxStockUnderlyings){underlyings.add(u);stocks++;}
         aiTrader.setFocus(strategy.focus());
         underlyings.removeIf(u->!strategy.inFocus(u)); // one group at a time: the indices (calls) or the stocks
+        if(scalpMode)underlyings.removeIf(u->noWeekly(u));
         scanned=Set.copyOf(underlyings);
         var rows=new ArrayList<Map<String,Object>>();var details=new ArrayList<Map<String,Object>>();var ready=new ArrayList<Ready>();
         double riskLeft=paper.riskAvailable();
@@ -917,6 +918,8 @@ public class AgentRunner {
             l.failedBreakout=Boolean.TRUE.equals(d.get("failedBreakoutAbove"));l.failedBreakdown=Boolean.TRUE.equals(d.get("failedBreakdownBelow"));
             return l;
     }
+    /** Only with strategy.scalp.weekly-only=true: an index with monthly options only (Bank Nifty) is left out. */
+    private boolean noWeekly(String key){return strategy.config().scalpWeeklyOnly&&key.contains("_INDEX|")&&!universe.weekly(key);}
     @Scheduled(scheduler="agents",initialDelay=130000,fixedDelay=20000) public void aiScalp(){
         try{
             if(!running||!scalper.enabled()||aiTrader.mode()==com.marketai.ai.AiTrader.Mode.OFF){flowIdle=!running?"the agent is stopped":!scalper.enabled()?"the scalper is switched off":"the trading rules are switched off";health.ok("Scalper",0);return;}
@@ -932,6 +935,7 @@ public class AgentRunner {
             var confidence=shadow.scalperConfidence();
             for(String k:cfg.underlyings){
                 if(!k.contains("_INDEX|"))continue;
+                if(noWeekly(k)){own(o->o.busy(strategy.symbolOf(k),"It has monthly options only, and the scalpers trade weekly options",now));continue;}
                 var byU=lastByU;var meta=lastMeta;var all=byU.getOrDefault(k,List.of());
                 sampleScalpOptions(all,now,today); // every liquid contract near the money, not only the ones offered: a newly offered one then already has its price history
                 var calls=com.marketai.ai.ScalpAi.shortlist(all,today,cfg.avoidExpiryDay,cfg.maxSpreadPct,12,c->scalpLiquid(c),"CE");
@@ -1121,7 +1125,7 @@ public class AgentRunner {
     /** Everything that decides which order-flow trades come about. Another value anywhere gives another name, and results are only compared under one name. */
     private String flowConfig(){return flowConfigs().use(flowSettings(),Instant.now());}
     private String flowSettings(){
-        var c=strategy.config();return "rules "+scalper.version()+"; "+Arrays.stream(com.marketai.flow.FlowRule.values()).map(x->x+" "+(x.version==null?"-":x.version)+(x.tradeSeconds>0?" "+x.tradeSeconds+" s":"")).collect(java.util.stream.Collectors.joining(", "))+"; "+com.marketai.flow.FlowResearch.VERSION+"; signs "+com.marketai.flow.FlowScalper.MIN_SIGNS+"; "+flowBoard.settings()+"; "+fillLimits+"; spread "+c.maxSpreadPct+"; stop "+c.stopBuffer+"; net win "+paperNetRR()+"; window "+com.marketai.flow.FlowRetry.WINDOW+"; hours "+c.scalp.startMinute()+"-"+c.scalpPaperLastEntry+"-"+c.scalpPaperClose+"; money "+paper.capital()+"/"+paperLimits+"; expiry day avoided "+c.avoidExpiryDay;
+        var c=strategy.config();return "rules "+scalper.version()+"; "+Arrays.stream(com.marketai.flow.FlowRule.values()).map(x->x+" "+(x.version==null?"-":x.version)+(x.tradeSeconds>0?" "+x.tradeSeconds+" s":"")).collect(java.util.stream.Collectors.joining(", "))+"; "+com.marketai.flow.FlowResearch.VERSION+"; signs "+com.marketai.flow.FlowScalper.MIN_SIGNS+"; "+flowBoard.settings()+"; "+fillLimits+"; spread "+c.maxSpreadPct+"; stop "+c.stopBuffer+"; net win "+paperNetRR()+"; window "+com.marketai.flow.FlowRetry.WINDOW+"; hours "+c.scalp.startMinute()+"-"+c.scalpPaperLastEntry+"-"+c.scalpPaperClose+"; money "+paper.capital()+"/"+paperLimits+"; expiry day avoided "+c.avoidExpiryDay+"; expiry from "+c.scalpMinDaysToExpiry+" days, weekly only "+c.scalpWeeklyOnly;
     }
     private void flowSaid(String what){flowStats().said(what,Instant.now());}
     private static final String STRICT="4 of 5";

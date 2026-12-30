@@ -62,7 +62,7 @@ public class OptionBacktest {
 
     @Autowired
     public OptionBacktest(StrategyFinder finder, StrategyService strategy, HistoryLoader loader, UpstoxTokenService tokens, com.marketai.phase4.Journal journal, WebClient upstoxWebClient,
-                          @Value("${strategy.option-test.half-spread-pct:0.5}") double halfSpreadPct, @Value("${strategy.min-days-to-expiry:2}") int minDays) {
+                          @Value("${strategy.option-test.half-spread-pct:0.5}") double halfSpreadPct, @Value("${strategy.scalp.min-days-to-expiry:1}") int minDays) {
         this(finder, strategy, loader, tokens, journal, new Upstox(upstoxWebClient, tokens),
                 new Settings(Math.max(0, halfSpreadPct), strategy == null ? 1.25 : strategy.config().stopBuffer, strategy == null || strategy.config().avoidExpiryDay, minDays));
     }

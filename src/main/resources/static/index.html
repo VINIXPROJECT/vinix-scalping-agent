@@ -656,7 +656,7 @@ function show(d){const on=d.liveSwitch===true,ready=d.enabled===true&&d.reconcil
  $$('liveState').textContent=on?(ready?'On: Approve sends real orders':d.emergencyHalt?'On, but blocked by the emergency halt':'On, waiting for the Upstox ledger to reconcile'):'Off: recommendations only';
  $$('liveOff').hidden=!on;if(on)$$('liveConfirm').hidden=true;$$('liveOn').hidden=on||!$$('liveConfirm').hidden;
  const when=d.liveChangedAt?new Date(d.liveChangedAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}):'';
- $$('liveNote').textContent=(d.liveChangedBy==='dashboard'&&when?`Changed from the dashboard at ${when} IST. `:'Set by your environment settings at startup. ')+`After a restart live orders will be ${d.liveDefaultOnRestart?'on':'off'}. Turning them off never cancels the stop-loss or exits of an open position.`;}
+ $$('liveNote').textContent=(d.liveChangedBy==='dashboard'&&when?`Changed from the dashboard at ${when} IST. `:'The app started in Paper, as it always does. ')+`After a restart live orders are off again. Turning them off never cancels the stop-loss or exits of an open position.`;}
 async function load(){try{const r=await fetch('/api/v1/broker/execution',{cache:'no-store'});if(r.ok)show(await r.json())}catch(e){}}
 async function set(on){if(liveBusy)return;liveBusy=true;try{const q=on?`on=true&confirm=${encodeURIComponent($$('liveWord').value.trim())}&eligible=${$$('liveEligible').checked}`:'on=false';
  const r=await fetch('/api/v1/broker/execution/live?'+q,{method:'POST'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||d.detail||('HTTP '+r.status));

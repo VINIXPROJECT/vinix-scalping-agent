@@ -26,6 +26,9 @@ public class StrategyConfig {
     public final ScalpSetup.Filters scalpFilters;
     public final ScalpSetup.Extra scalpExtra;
     public final double scalpMinDelta, scalpMaxDelta;
+    /** Scalp only indices that have weekly options. Off: Bank Nifty is scalped too, with its monthly option. */
+    public final boolean scalpWeeklyOnly;
+    public final int scalpMinDaysToExpiry;
     public final int scalpTimeStopMinutes, scalpMaxPerUnderlying;
     /** Paper scalps only (Java rules): last entry, and the minute by which they are all closed. Real orders keep scalp.latestEntryMinute and squareOffMinute. */
     public final int scalpPaperLastEntry, scalpPaperClose;
@@ -72,6 +75,8 @@ public class StrategyConfig {
         scalpPaperClose = Math.max(squareOffMinute, Math.min(15 * 60 + 29, (int) d(env, "scalp.paper-close-minute", 15 * 60 + 28)));
         scalpPaperLastEntry = Math.max(scalp.latestEntryMinute(), Math.min(scalpPaperClose - 5, (int) d(env, "scalp.paper-last-entry-minute", 15 * 60 + 20)));
         scalpMinDelta = d(env, "scalp.min-delta", 0.45);
+        scalpWeeklyOnly = !"false".equalsIgnoreCase(s(env, "scalp.weekly-only", "false").trim());
+        scalpMinDaysToExpiry = (int) d(env, "scalp.min-days-to-expiry", 1);
         scalpMaxDelta = d(env, "scalp.max-delta", 0.65);
         scalpTimeStopMinutes = (int) d(env, "scalp.time-stop-minutes", 15);
         scalpMaxPerUnderlying = (int) d(env, "scalp.max-per-underlying", 3);

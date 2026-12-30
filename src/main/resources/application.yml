@@ -142,9 +142,9 @@ ollama:
   model: ${OLLAMA_MODEL:llama3.2}
 
 # The mode the app switches itself to after it starts: PAPER (no real orders) | SEMI (real orders, you approve each) | FULL (real orders by the agents).
-# Choosing a mode on the Crew page, or pressing Kill, cancels it. Set MARKETAI_START_MODE=PAPER to go back to starting on paper.
+# Choosing a mode on the Crew page, or pressing Kill, cancels it. The environment variable MARKETAI_START_MODE is not read any more.
 trading:
-  start-mode: ${MARKETAI_START_MODE:PAPER}   # PAPER = no real orders after a restart. Set SEMI or FULL (env var or the mode card) when you want real trading
+  start-mode: PAPER   # every start is on paper, with no real orders. Choose Semi or Fully automatic on the page when you want them; it lasts until the next restart
 
 autonomy:
   scan-ms: 5000
@@ -217,7 +217,7 @@ strategy:
   max-delta: 0.60
   max-spread-pct: 1.0
   avoid-expiry-day: true
-  min-days-to-expiry: 2           # regular option trades use an expiry at least this many calendar days away (expiry-day cheap calls are separate)
+  min-days-to-expiry: 2           # stocks (indices: scalp.min-days-to-expiry below): option trades use an expiry at least this many calendar days away (expiry-day cheap calls are separate)
   expiry-day:                     # an index's own expiry day: its rules also run on PAPER with a cheap call (never suggested or ordered)
     paper: true
     max-premium: 20               # call ask at most INR 20, one lot, so a lot can never cost more than 20 x lot size
@@ -236,6 +236,8 @@ strategy:
   scalp:                          # scalp mode: long only (buys calls and shares), 1-minute candles
     start-minute: 565             # no scalps before 09:25 (opening noise)
     latest-entry-minute: 885      # no new REAL scalps after 14:45
+    weekly-only: ${SCALP_WEEKLY_ONLY:false}   # false = NIFTY and SENSEX with their weekly option, BANKNIFTY with its monthly one (it has no weekly). true = leave BANKNIFTY out
+    min-days-to-expiry: ${SCALP_MIN_DAYS_TO_EXPIRY:1}   # index options: 1 = this week's option up to the day before it expires, then next week's
     paper-last-entry-minute: ${SCALP_PAPER_LAST_ENTRY:920}  # paper scalps (Java rules) go on until 15:20; 885 = stop at 14:45 as real orders do
     paper-close-minute: ${SCALP_PAPER_CLOSE:928}            # every paper scalp bought after 14:45 is closed by 15:28, while there are still prices
     breakout-bars: 5              # signal: close above the high of the previous 5 one-minute candles
@@ -312,7 +314,8 @@ commodity:
   mode: paper                   # the only mode in this phase; any other word stops new trades (it does not switch real orders on)
   telegram: ${COMMODITY_TELEGRAM:true}
   candle-minutes: ${COMMODITY_CANDLE_MINUTES:15}  # 5 or 15 (was 5 until 29 Dec 2026)
-  strategy: ${COMMODITY_STRATEGY:ema-cross}   # ema-cross = buy only: 50 EMA cross, confirmed by a bullish candle or a pullback, stop at the close of the crossing candle (since 29 Dec 2026)
+  strategy: ${COMMODITY_STRATEGY:ema-cross-both}   # ema-cross-both = buy after a cross above the 50 EMA, sell after a cross below it; confirmed by a candle or a return to the crossing price. The stop is behind the 50 EMA: just below the line for a buy, just above it for a sell (since 30 Dec 2026)
+                                # ema-cross-both-close = the same, but the stop is the close of the crossing candle; ema-cross = that stop and buy only (until 30 Dec 2026)
                                 # ema-fib = the older rules (buy and sell, with momentum, volume and Fibonacci). "confirm", "fibonacci" and "stop.structure-candles" below are only for those
   lab:                          # the strategy lab: 132 strategies, each on paper with its own account. It never changes the main strategy above
     enabled: ${COMMODITY_LAB:true}
@@ -339,9 +342,9 @@ commodity:
       check-part: 0.25          # to check the choice; the rest stays closed until both are passed
       min-profit-factor: 1.3
       max-drawdown-r: 15
-  cross:                        # only for ema-cross
+  cross:                        # only for the three ema-cross strategies
     max-candles: 12             # the confirmation must come within this many candles of the cross
-    min-stop-atr: 0.3           # an entry closer to the crossing price than this is refused (1 = one normal candle)
+    min-stop-atr: 0.3           # an entry closer to the stop than this is refused (1 = one normal candle)
   ema:
     period: 50
     confirm-candles: 4          # a signal must be complete within this many candles of the cross (or of the retest)
@@ -366,7 +369,7 @@ commodity:
     max-extension: 2.618        # the target must not lie beyond this level
   stop:
     structure-candles: 5        # behind the lowest low (buy) or highest high (sell) of these candles
-    buffer-atr: 0.15
+    buffer-atr: 0.15            # the stop goes this far behind the 50 EMA (1 = one normal candle)
     min-atr: 0.8
     max-atr: 3
     target-r: 3                 # 1:3 (was 1:5 until 29 Dec 2026); values below 2 are not accepted

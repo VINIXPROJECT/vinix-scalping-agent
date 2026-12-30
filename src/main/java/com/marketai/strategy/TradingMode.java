@@ -66,7 +66,7 @@ public class TradingMode {
     private boolean paperSetupDone; // once per start: Paper runs the AI on paper without anyone pressing the Paper button
     private String startNote = "";
 
-    /** startMode (trading.start-mode, env MARKETAI_START_MODE): the mode the app switches itself to after it starts. Choosing a mode by hand, or Kill, cancels it. */
+    /** startMode (trading.start-mode in application.yml, PAPER): the mode the app switches itself to after it starts. Choosing a mode by hand, or Kill, cancels it. */
     @Autowired
     public TradingMode(Switches sw, @Value("${trading.start-mode:PAPER}") String startMode) {
         this.sw = sw;

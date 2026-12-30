@@ -40,7 +40,7 @@ public enum Family {
             var d = EmaFibStrategy.look(base.s, i, side, k, spec); if (!d.ready()) return null; return new Setup(this, side, i, d.crossAt(), d.price(), d.stop(), d.text(), d.checks());
         }
         var t = base.of(side); var r = raw(t, i, k, spec, flow == null ? null : flow.of(side)); if (r == null) return null;
-        double stop = side * r.stop; stop = side > 0 ? spec.down(stop) : spec.up(stop); return new Setup(this, side, i, base.s.at[r.from], base.s.c[i], stop, r.why, r.own);
+        double stop = side * r.stop; stop = side > 0 ? spec.down(stop) : spec.up(stop); return new Setup(this, side, i, base.s.at[r.from], base.s.c[i], stop, side > 0 ? r.why : SellWords.of(r.why), r.own);
     }
 
     private Raw raw(Tech t, int i, CommodityConfig k, CommoditySpec spec, FlowView flow) {

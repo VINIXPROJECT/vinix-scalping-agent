@@ -14,10 +14,10 @@ public class CommodityConfig {
     public String mode = "paper";
     public int frame = 5;                      // minutes per candle: 5 or 15
 
-    /* which rules: "ema-cross" (buy only, see CrossStrategy) or "ema-fib" (the older ones) */
-    public String strategy = CrossStrategy.ID;
+    /* which rules: "ema-cross-both" (buy and sell, stop behind the 50 EMA, see CrossStrategy), "ema-cross-both-close" (stop at the crossing price), "ema-cross" (that stop, buy only) or "ema-fib" (the oldest) */
+    public String strategy = CrossStrategy.BOTH;
     public int crossWait = 12;                 // candles after the cross in which the confirmation must come
-    public double crossMinStopAtr = 0.3;       // the stop is the crossing price; closer than this is no real stop
+    public double crossMinStopAtr = 0.3;       // closer to the entry than this is no real stop
 
     /* 50 EMA signal */
     public int ema = 50, confirmBars = 4, sideBars = 6, retestMaxBars = 48;
@@ -79,7 +79,7 @@ public class CommodityConfig {
     }
 
     /** A strategy name that is not known stops new trades; no other strategy is taken in its place. */
-    public boolean knownStrategy() { return CrossStrategy.ID.equals(strategy) || EmaFibStrategy.ID.equals(strategy); }
+    public boolean knownStrategy() { return CrossStrategy.RULES.contains(strategy); }
     public boolean paper() { return "paper".equals(mode); }
     public double riskLimit(String id) { return maxRiskOf.getOrDefault(id, maxRisk); }
 

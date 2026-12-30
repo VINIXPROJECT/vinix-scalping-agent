@@ -468,13 +468,6 @@ public class LocalLearning {
         lastRefresh = Instant.now().toString();
         lastError = "";
 
-        log.info("[LOCAL-ML] Refresh started");
-
-        log.info(
-                "[LOCAL-ML] Export directory: {}",
-                dir
-        );
-
         try {
 
             Files.createDirectories(dir);
@@ -564,25 +557,7 @@ public class LocalLearning {
             lastSuccessfulExport =
                     Instant.now().toString();
 
-            log.info(
-                    "[LOCAL-ML] Scanned trades: {}",
-                    scannedTrades
-            );
-
-            log.info(
-                    "[LOCAL-ML] Excluded trades: {}",
-                    excludedTrades
-            );
-
-            log.info(
-                    "[LOCAL-ML] Exported verified trades: {}",
-                    exportedTrades
-            );
-
-            log.info(
-                    "[LOCAL-ML] Dataset saved: {}",
-                    output
-            );
+            tell(sorted(closedTrades), output);
 
         } catch (Exception e) {
 
@@ -608,6 +583,23 @@ public class LocalLearning {
         // Model loading is handled separately from export.
         loadApprovedModel();
         checkDrift();
+    }
+
+    private String told = "";
+    /** One line, and only when something changed since the last time. */
+    private void tell(String others, Path output) {
+        String now = "[LOCAL-ML] " + exportedTrades + " trades of the normal scalper (" + LocalAgents.VERSION + ") are ready for learning. Not used for it: " + others + ". File: " + output;
+        if (!now.equals(told)) { told = now; log.info(now); }
+    }
+    /** Why finished trades are not used to teach the normal scalper. */
+    static String sorted(List<ShadowTracker.Shadow> closed) {
+        int other = 0, old = 0, unsure = 0;
+        for (var s : closed) {
+            if (!AiTrader.SCALP.equals(s.strategy)) other++;
+            else if (!LocalAgents.VERSION.equals(s.version)) old++;
+            else if (s.facts == null || !ShadowTracker.trainable(s) || s.riskScale != 1.0) unsure++;
+        }
+        return other + " of other strategies, " + old + " made with earlier rules, " + unsure + " without a full price record";
     }
 
     /** Replaces the file in one step, so Python never reads half of it. */
@@ -696,14 +688,6 @@ public class LocalLearning {
 
                 status =
                         "Rules only; no approved model";
-
-                log.info(
-                        "[LOCAL-ML] No approved model found"
-                );
-
-                log.info(
-                        "[LOCAL-ML] Rule-based agents remain active"
-                );
 
                 return;
             }

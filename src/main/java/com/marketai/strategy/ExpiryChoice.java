@@ -21,4 +21,11 @@ public final class ExpiryChoice {
         for (String e : sorted) if (LocalDate.parse(e).isAfter(today)) return e;
         return sorted.get(0);
     }
+
+    /** True when options of this underlying expire every week: two expiries from today on lie at most ten days apart (a holiday can move one). Bank Nifty and stocks have monthly ones only. */
+    public static boolean weekly(List<String> expiries, LocalDate today) {
+        var next = expiries.stream().distinct().map(LocalDate::parse).filter(e -> !e.isBefore(today)).sorted().toList();
+        for (int i = 1; i < next.size(); i++) if (ChronoUnit.DAYS.between(next.get(i - 1), next.get(i)) <= 10) return true;
+        return false;
+    }
 }

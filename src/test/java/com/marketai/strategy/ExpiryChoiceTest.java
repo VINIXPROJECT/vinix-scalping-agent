@@ -42,4 +42,18 @@ class ExpiryChoiceTest {
     @Test void noExpiriesGivesNull() {
         assertNull(ExpiryChoice.choose(List.of(), LocalDate.parse("2026-12-22"), true, 2));
     }
+
+    @Test void thisWeeksOptionIsUsedUntilTheDayBefore() {
+        var sensex = List.of("2026-12-31", "2027-01-07", "2027-01-14");
+        assertEquals("2026-12-31", ExpiryChoice.choose(sensex, LocalDate.parse("2026-12-30"), true, 1)); assertEquals("2027-01-07", ExpiryChoice.choose(sensex, LocalDate.parse("2026-12-31"), true, 1), "never on the expiry day itself");
+        assertEquals("2027-01-05", ExpiryChoice.choose(List.of("2027-01-05", "2027-01-12"), LocalDate.parse("2026-12-30"), true, 1));
+    }
+    @Test void anIndexWithMonthlyOptionsOnlyIsNotWeekly() {
+        var day = LocalDate.parse("2026-12-30");
+        assertTrue(ExpiryChoice.weekly(List.of("2027-01-05", "2027-01-12", "2027-01-19"), day)); assertTrue(ExpiryChoice.weekly(List.of("2027-01-12", "2027-01-04"), day), "a holiday moved one"); assertFalse(ExpiryChoice.weekly(List.of("2027-01-25"), day)); assertFalse(ExpiryChoice.weekly(List.of("2027-01-25", "2027-02-23"), day)); assertFalse(ExpiryChoice.weekly(List.of("2026-12-29", "2027-01-05"), day), "what has expired does not count");
+    }
+    @Test void bankNiftyIsScalpedWithItsMonthlyOption() throws Exception {
+        assertEquals("2027-01-25", ExpiryChoice.choose(List.of("2027-01-25", "2027-02-23"), LocalDate.parse("2026-12-30"), true, 1));
+        assertTrue(java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/application.yml")).contains("weekly-only: ${SCALP_WEEKLY_ONLY:false}"), "it is not left out");
+    }
 }
